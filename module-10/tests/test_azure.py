@@ -694,6 +694,44 @@ def test_monitor_query_is_correlated_and_minimized() -> None:
         deployment.monitor_query(CONFIG.names["app"], "evil' | take 10", request_id)
 
 
+def test_monitor_query_is_a_single_clause_conjunction() -> None:
+    """Every accepted receipt predicate rides in one where clause, unchanged.
+
+    The Step 435 operational evidence demonstrated that this workspace's query
+    evaluation returns an empty aggregate for the identical predicate set when
+    split across multiple where clauses, and the correct qualifying aggregate
+    (successes=2/failures=1 against the accepted thresholds) when the same
+    conditions form a single where conjunction. This pins the corrected
+    formulation: the same correlation, revision, schema and time predicates in
+    one clause, the same countif thresholds and the same minimized projection,
+    so no acceptance semantic is weakened while the workspace evaluates it.
+    """
+    request_id = "b" * 32
+    app = CONFIG.names["app"]
+    revision = app + "--synthetic"
+    query = deployment.monitor_query(app, revision, request_id)
+    assert query.count("| where ") == 1
+    assert query.index("| extend record=parse_json(Log_s)") < query.index("| where ")
+    where = query[query.index("| where "):query.index("| summarize")]
+    for predicate in ("TimeGenerated > ago(10m)",
+                      f"ContainerAppName_s == '{app}'",
+                      f"RevisionName_s == '{revision}'",
+                      "tostring(record.correlation_id) == '"
+                      + deployment.correlation_id(request_id) + "'",
+                      "toint(record.schema_version) == 1"):
+        assert predicate in where
+    assert ("successes=countif(record.event == 'http.completed' "
+            "and record.status == 'success')") in query
+    assert ("failures=countif(record.event == 'http.completed' "
+            "and record.status == 'failure')") in query
+    assert query.index("| summarize") < query.index("| project successes, failures")
+    assert request_id not in query
+    with pytest.raises(VerificationError):
+        deployment.monitor_query(app, "evil' | take 10", request_id)
+    with pytest.raises(VerificationError):
+        deployment.monitor_query(app, revision, "not-a-digest")
+
+
 @pytest.mark.parametrize("failure", ["state", "http", "monitor", "drift"])
 def test_verifier_no_success_on_required_failure(failure: str,
                                                 monkeypatch: pytest.MonkeyPatch) -> None:

@@ -634,11 +634,19 @@ def monitor_query(app: str, revision: str, request_id: str) -> str:
             and re.fullmatch(re.escape(app) + r"--[a-z0-9-]{1,64}", revision) is not None
             and re.fullmatch(r"[a-f0-9]{32}", request_id) is not None,
             "Unsafe telemetry query scope rejected.")
+    # Every accepted predicate is carried in ONE where conjunction. The Step
+    # 435 operational evidence demonstrated that this workspace evaluates the
+    # identical predicate set correctly in a single clause while the previous
+    # multi-clause text returned an empty aggregate for the same data, scanned
+    # set and time window; chained where clauses are the same logical
+    # conjunction, so the accepted correlation, revision, schema and time
+    # predicates, the countif thresholds and the fail-closed aggregate shape
+    # are all preserved unchanged.
     return (
-        "ContainerAppConsoleLogs_CL | where TimeGenerated > ago(10m) "
-        f"| where ContainerAppName_s == '{app}' and RevisionName_s == '{revision}' "
-        "| extend record=parse_json(Log_s) "
-        f"| where tostring(record.correlation_id) == '{correlation_id(request_id)}' "
+        "ContainerAppConsoleLogs_CL | extend record=parse_json(Log_s) "
+        "| where TimeGenerated > ago(10m) "
+        f"and ContainerAppName_s == '{app}' and RevisionName_s == '{revision}' "
+        f"and tostring(record.correlation_id) == '{correlation_id(request_id)}' "
         "and toint(record.schema_version) == 1 "
         "| summarize successes=countif(record.event == 'http.completed' "
         "and record.status == 'success'), failures=countif(record.event == 'http.completed' "
