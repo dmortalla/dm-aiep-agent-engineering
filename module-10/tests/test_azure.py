@@ -2189,14 +2189,17 @@ def test_revision_material_repair_preserves_state_gate(field: str, value: object
         validate_state(CONFIG, DIGEST, state, SUBSCRIPTION)
 
 
-@pytest.mark.parametrize("running_state", ["Running", "ScaledToZero"])
+@pytest.mark.parametrize("running_state", ["Running", "ScaledToZero", "RunningAtMaxScale"])
 def test_revision_running_states_from_approved_contract(running_state: str) -> None:
-    """Only the minReplicas==0-compatible running states pass, without mutating observations.
+    """Only the contract-compatible running states pass, without mutating observations.
 
     ScaledToZero is the legitimate idle state produced by the approved deployment
     contract (azure_contract.scale, minReplicas == 0); a healthy, provisioned,
     fully weighted active revision in that state must not fail acceptance or
-    trigger any warm-up workaround. Running remains the warm serving state.
+    trigger any warm-up workaround. Running remains the warm serving state, and
+    RunningAtMaxScale is the platform's legitimate fully-running spelling when
+    the API revision is at its two-replica ceiling (observed during the accepted
+    bounded load exercise).
     """
     state = observed()
     state["revisions"][0]["properties"]["runningState"] = running_state
@@ -2204,6 +2207,63 @@ def test_revision_running_states_from_approved_contract(running_state: str) -> N
     expected_fqdn = CONFIG.names["app"] + ".synthetic.southcentralus.azurecontainerapps.io"
     assert validate_state(CONFIG, DIGEST, state, SUBSCRIPTION) == expected_fqdn
     assert state == original
+
+
+def test_reviewer_running_at_max_scale_is_legitimate() -> None:
+    """A healthy reviewer revision at its one-replica ceiling passes validation.
+
+    The approved reviewer scale contract (minReplicas == 1) keeps the single
+    replica permanently at the replica ceiling, so the platform reports
+    RunningAtMaxScale; the gate must accept it without mutating observations.
+    """
+    state = observed()
+    state["reviewer_revisions"][0]["properties"]["runningState"] = "RunningAtMaxScale"
+    original = copy.deepcopy(state)
+    assert validate_reviewer_state(CONFIG, state, SUBSCRIPTION, REVIEWER_DIGEST) == (
+        CONFIG.names["reviewer"] + ".synthetic.southcentralus.azurecontainerapps.io")
+    assert state == original
+
+
+@pytest.mark.parametrize("unit", ["api", "reviewer"])
+@pytest.mark.parametrize("damage", ["unhealthy", "provisioning", "traffic"])
+def test_running_at_max_scale_cannot_override_independent_gates(unit: str,
+                                                                damage: str) -> None:
+    """The legitimate spelling grants nothing beyond its own running-state gate."""
+    state = observed()
+    if unit == "api":
+        target = state["revisions"][0]["properties"]
+    else:
+        target = state["reviewer_revisions"][0]["properties"]
+    target["runningState"] = "RunningAtMaxScale"
+    if damage == "unhealthy":
+        target["healthState"] = "Unhealthy"
+    elif damage == "provisioning":
+        target["provisioningState"] = "Deploying"
+    else:
+        target["trafficWeight"] = 99
+    if unit == "api":
+        with pytest.raises(VerificationError):
+            validate_state(CONFIG, DIGEST, state, SUBSCRIPTION)
+    else:
+        with pytest.raises(VerificationError):
+            validate_reviewer_state(CONFIG, state, SUBSCRIPTION, REVIEWER_DIGEST)
+
+
+@pytest.mark.parametrize("unit", ["api", "reviewer"])
+@pytest.mark.parametrize("spelling", ["RUNNINGATMAXSCALE", "RunningAtMaxScale ",
+                                      " RunningAtMaxScale", "RunningAtMaxScale\n",
+                                      "RunningAtMax"])
+def test_running_at_max_scale_spelling_stays_exact(unit: str, spelling: str) -> None:
+    """Near matches, whitespace and case variants of the new spelling fail closed."""
+    state = observed()
+    if unit == "api":
+        state["revisions"][0]["properties"]["runningState"] = spelling
+        with pytest.raises(VerificationError):
+            validate_state(CONFIG, DIGEST, state, SUBSCRIPTION)
+    else:
+        state["reviewer_revisions"][0]["properties"]["runningState"] = spelling
+        with pytest.raises(VerificationError):
+            validate_reviewer_state(CONFIG, state, SUBSCRIPTION, REVIEWER_DIGEST)
 
 
 @pytest.fixture(params=["primary", "linked"])

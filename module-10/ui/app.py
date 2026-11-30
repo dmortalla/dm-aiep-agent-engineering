@@ -12,10 +12,16 @@ from module10_ai.reviewer import cloud_evidence_report, exercise
 # read arbitrary server filesystem paths supplied through the browser.
 HOSTED = os.environ.get("MODULE10_HOSTED", "") == "1"
 
-st.set_page_config(page_title="Module 10 · System console", page_icon=":material/monitoring:",
-                   layout="wide")
-st.title("Production-system console")
-st.caption("MODULE 10  /  LOCAL DETERMINISTIC REVIEW  /  NO KEYS OR CLOUD COST")
+st.set_page_config(page_title="Module 10 · Production-system Console",
+                   page_icon=":material/monitoring:", layout="wide")
+st.title("Production-system Console")
+# Deterministic execution never needs AI-provider keys. Where this console runs
+# is a deployment property: the local console costs no cloud money, while a
+# hosted console (whatever platform hosts it) may incur infrastructure
+# expenditure. The hosted flag never implies a specific cloud platform.
+st.caption("MODULE 10  /  DETERMINISTIC EXECUTION — NO AI-PROVIDER KEYS  /  "
+           + ("HOSTED CONSOLE — INFRASTRUCTURE COSTS MAY APPLY" if HOSTED else
+              "LOCAL CONSOLE — NO CLOUD COST"))
 st.info("Exercise bounded AI execution, caching and telemetry. Live AI providers remain "
         "deferred; Azure cloud acceptance appears only from explicitly supplied, "
         "independently verified evidence.")
@@ -151,10 +157,21 @@ with evidence:
         st.caption("Cloud acceptance above is operator-supplied point-in-time evidence; "
                    "this console still runs the local deterministic path by default.")
     else:
-        st.warning("Azure Container Apps is the planned orchestration target; it is not "
-                   "deployed. Azure Monitor is the planned telemetry target; it is not "
-                   "connected.")
+        st.warning(
+            "No independently verified Azure acceptance artifact is loaded in this "
+            "console instance, so no current cloud deployment state is asserted here. "
+            "Azure Container Apps and Azure Monitor remain the accepted deployment and "
+            "telemetry targets, and recorded operational history exists separately from "
+            "this console: it executes the local deterministic path, does not query the "
+            "separate deployed FastAPI service, and its telemetry is local, not Azure "
+            "Monitor.")
     st.write("CI/CD · production load balancing · distributed queue/cache · production traffic · "
              "SLA attainment · live provider integration · final production deployment acceptance")
     st.caption("No API-key workflow exists. E-006 dual-mode completion and C-026/C-027 final "
                "deliverables remain deferred. Local results do not prove production readiness.")
+
+# Required exact attribution, rendered at the bottom of the application outside
+# all tab-specific content, in both local and hosted modes.
+st.divider()
+st.caption("Developed from Techademy AI Engineering program requirements. "
+           "Independent implementation, engineering enhancements, and deployment.")

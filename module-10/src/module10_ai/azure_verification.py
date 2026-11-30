@@ -111,9 +111,19 @@ def dapr_disabled(value: object) -> bool:
 
 # The approved deployment contract (azure_contract.scale, minReplicas == 0) makes
 # ScaledToZero a legitimate idle running state for a healthy, provisioned, fully
-# weighted active revision. Only these two acceptance-compatible states pass;
-# unknown, malformed, transitional, degraded or failed values fail closed.
-LEGITIMATE_RUNNING_STATES = ("Running", "ScaledToZero")
+# weighted active revision, and the API's two-replica ceiling makes
+# RunningAtMaxScale the platform's legitimate fully-running spelling there
+# (observed at both replicas during the accepted bounded load exercise). Only
+# these acceptance-compatible states pass; unknown, malformed, transitional,
+# degraded or failed values fail closed.
+LEGITIMATE_RUNNING_STATES = ("Running", "ScaledToZero", "RunningAtMaxScale")
+
+# The approved reviewer scale contract (reviewer_scale, minReplicas == 1) keeps
+# its single replica permanently at the replica ceiling, so the platform
+# legitimately reports RunningAtMaxScale for a healthy reviewer revision
+# (observed as a stable value). An idle reviewer remains an unexplained
+# condition and fails closed, unlike the accepted API contract.
+LEGITIMATE_REVIEWER_RUNNING_STATES = ("Running", "RunningAtMaxScale")
 
 
 def validate_roles(state: dict, principal: str, registry_id: str, subscription: str) -> None:
@@ -340,9 +350,11 @@ def validate_reviewer_state(config: AzureConfig, state: dict, expected_subscript
 
     Raises:
         VerificationError: Any reviewer ownership, security, revision or
-            scale contract differs. A ScaledToZero reviewer revision fails:
-            the approved minimum of one replica makes an idle reviewer an
-            unexplained condition, unlike the accepted API contract.
+            scale contract differs. A healthy reviewer revision at its
+            one-replica ceiling legitimately reports RunningAtMaxScale, while
+            a ScaledToZero reviewer revision fails: the approved minimum of
+            one replica makes an idle reviewer an unexplained condition,
+            unlike the accepted API contract.
     """
     identifier(expected_subscription)
     image = config.reviewer_image(digest)
@@ -406,7 +418,8 @@ def validate_reviewer_state(config: AzureConfig, state: dict, expected_subscript
         active = [r for r in revisions if r["properties"]["active"]]
         require(len(active) == 1 and active[0]["name"] == revision
                 and active[0]["properties"]["healthState"] == "Healthy"
-                and active[0]["properties"]["runningState"] == "Running"
+                and active[0]["properties"]["runningState"]
+                in LEGITIMATE_REVIEWER_RUNNING_STATES
                 and active[0]["properties"]["trafficWeight"] == 100
                 and active[0]["properties"]["provisioningState"] == "Provisioned",
                 "Reviewer active revision is unhealthy, idle, ambiguous or differs "

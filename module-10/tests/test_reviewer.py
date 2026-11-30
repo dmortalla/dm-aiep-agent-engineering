@@ -23,6 +23,9 @@ LIMITS = ["point-in-time acceptance; no SLA or load-test claim",
           "C-026/C-027 final acceptance deferred"]
 IMAGE = "m10acrtestqa.azurecr.io/module10-ai@sha256:" + "a" * 64
 REVISION = "m10-api-testqa--0000001"
+ATTRIBUTION = ("Developed from Techademy AI Engineering program requirements. "
+               "Independent implementation, engineering enhancements, and deployment.")
+PAGE_TITLE = "Module 10 · Production-system Console"
 
 
 def write_evidence(directory: Path, payload: object, name: str = "acceptance.json") -> str:
@@ -134,6 +137,13 @@ def test_ui_workflow() -> None:
                             default_timeout=60).run()
     assert not app.exception
     assert len(app.tabs) == 3
+    assert any(item.value == "Production-system Console" for item in app.title)
+    assert any("DETERMINISTIC EXECUTION — NO AI-PROVIDER KEYS" in item.value
+               and "LOCAL CONSOLE — NO CLOUD COST" in item.value
+               for item in app.caption)
+    assert any(item.value == ATTRIBUTION for item in app.caption)
+    assert not any(item.value == ATTRIBUTION
+                   for tab in app.tabs for item in tab.caption)
     app.button[0].click().run()
     assert not app.exception
     assert app.success
@@ -143,11 +153,38 @@ def test_ui_workflow() -> None:
     assert app.session_state.report == first
     assert not app.exception
     assert any("not connected" in item.value for item in app.warning)
-    assert any("not deployed" in item.value for item in app.warning)
+    assert any("no current cloud deployment state is asserted" in item.value
+               for item in app.warning)
+    assert not any("is not deployed" in item.value for item in app.warning)
     app.text_area[0].set_value("   ")
     app.button[0].click().run()
     assert app.error
     assert not app.exception
+
+
+def test_ui_browser_page_title_is_exact(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The browser page title carries the exact console title, not a paraphrase.
+
+    The visible st.title heading and the browser tab title are separate
+    renderings. AppTest exposes the heading but not the page configuration, so
+    the configuration call is observed directly to prove the tab title is the
+    exact required string rather than an approximation.
+    """
+    import streamlit
+    from streamlit.testing.v1 import AppTest
+
+    recorded: list[str | None] = []
+    original = streamlit.set_page_config
+
+    def recording(page_title: str | None = None, **kwargs: object) -> None:
+        recorded.append(page_title)
+        original(page_title=page_title, **kwargs)
+
+    monkeypatch.setattr(streamlit, "set_page_config", recording)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "ui/app.py"),
+                            default_timeout=30).run()
+    assert not app.exception
+    assert recorded == [PAGE_TITLE]
 
 
 def test_cloud_evidence_accepts_sanitized_artifact(tmp_path: Path) -> None:
@@ -289,6 +326,13 @@ def test_ui_hosted_mode_disables_server_path_evidence(monkeypatch: pytest.Monkey
     assert len(app.button) == 1  # Only the deterministic exercise form remains.
     assert len(app.text_input) == 0
     assert any("unavailable in the hosted" in item.value for item in app.info)
+    assert any("DETERMINISTIC EXECUTION — NO AI-PROVIDER KEYS" in item.value
+               and "HOSTED CONSOLE — INFRASTRUCTURE COSTS MAY APPLY" in item.value
+               for item in app.caption)
+    assert not any("LOCAL CONSOLE — NO CLOUD COST" in item.value for item in app.caption)
+    assert any(item.value == ATTRIBUTION for item in app.caption)
+    assert not any(item.value == ATTRIBUTION
+                   for tab in app.tabs for item in tab.caption)
     app.button[0].click().run()
     assert not app.exception
     assert app.success
