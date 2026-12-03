@@ -473,7 +473,9 @@ def test_21_reruns_and_live_selection_do_not_enable_transport() -> None:
     assert ConsoleBoundary(RuntimeSettings()).issue_live_confirmation("Langfuse") is None
 
     config = live_config()
-    console = ConsoleBoundary(live_runtime(), live_config_resolver=config.__getitem__)
+    console = ConsoleBoundary(
+        live_runtime(), live_config_resolver=config.__getitem__, operator_funded_execution=True
+    )
     held = console.issue_live_confirmation("Langfuse")
     assert held is not None and console.live_receipt_state(held) is LiveReceiptState.ISSUED
     # G/H/I: copied, forged, and mutated references are unauthorized and harmless.
@@ -557,9 +559,11 @@ def test_22_confirmed_live_result_is_not_repeated_on_ordinary_rerun(
     calls: list[str] = []
     fail_next = False
     config = live_config()
-    fake = ConsoleBoundary(live_runtime(), live_config_resolver=config.__getitem__)
+    fake = ConsoleBoundary(
+        live_runtime(), live_config_resolver=config.__getitem__, operator_funded_execution=True
+    )
 
-    def fake_verifier(grant: object) -> dict[str, str]:
+    def fake_verifier(_console: ConsoleBoundary, grant: object) -> dict[str, str]:
         nonlocal fail_next
         calls.append(grant.provider)
         if fail_next:
@@ -676,11 +680,15 @@ def test_25_verifier_attempt_status_survives_rerender(
     monkeypatch.syspath_prepend(str(ROOT))
     import streamlit_app
 
-    console = ConsoleBoundary(live_runtime(), live_config_resolver=live_config().__getitem__)
+    console = ConsoleBoundary(
+        live_runtime(),
+        live_config_resolver=live_config().__getitem__,
+        operator_funded_execution=True,
+    )
     calls = []
     returned = {"outcome": outcome, "evidence_class": evidence_class}
 
-    def verifier(grant: object) -> dict[str, object]:
+    def verifier(_console: ConsoleBoundary, grant: object) -> dict[str, object]:
         calls.append(grant)
         if outcome is None:
             raise RuntimeError("controlled-failure-do-not-display")

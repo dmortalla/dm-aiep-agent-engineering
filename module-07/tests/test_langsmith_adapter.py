@@ -19,12 +19,15 @@ from reliability_safety_observability.langsmith_adapter import (
     FakeLangSmithSdkTransport,
     LangSmithExportError,
     RefusalSource,
+    _validation_category_of_body,
     build_export_plan,
     close_bounded,
     read_back_bounded,
     submit_plan_bounded,
 )
 from reliability_safety_observability.langsmith_config import LangSmithSettings
+
+_CANARY = "lsv2_pt_offline_synthetic_canary_value"
 
 
 def settings_for(**override):
@@ -99,8 +102,222 @@ def test_plan_feedback_covers_every_evaluated_pair() -> None:
     assert len(plan.examples) == len(subset)
     assert len(plan.runs) == len(subset)
     assert plan.worst_case_requests() == (
-        5 + len(plan.runs) + len(plan.feedback) + 2
+        2 + 2 + 1 + 1 + 1 + len(plan.runs) + len(plan.feedback)
+        + (1 + 1 + 1 + len(plan.examples) + 1)
     )
+
+
+def test_worst_case_requests_cover_the_measured_committed_sequence() -> None:
+    """The corrected bound equals the measured committed-dataset sequence.
+
+    Measured offline through the native in-process seam against the real
+    pinned SDK: 74 submission attempts (2 dataset operations, 2 SDK tenant
+    probes, 1 server-info probe, 1 bulk example create, 1 project create,
+    12 runs, 55 feedback) plus 16 read-back attempts (1 dataset read, 1
+    tenant probe, 1 examples page, 12 per-example tenant probes, 1 feedback
+    page) = 90 HTTP attempts for one read-back attempt.
+    """
+    plan = export_plan()
+    assert (len(plan.examples), len(plan.runs), len(plan.feedback)) == (12, 12, 55)
+    assert plan.worst_case_requests(readback_attempts=1) == 74 + 16
+    for attempts in (2, 6, 10):
+        assert plan.worst_case_requests(readback_attempts=attempts) == 74 + attempts * 16
+    with pytest.raises(ValueError):
+        plan.worst_case_requests(readback_attempts=0)
+
+
+def test_ledger_admits_the_corrected_bound_and_refuses_one_more() -> None:
+    """The corrected bound fits the ledger; an insufficient budget refuses.
+
+    The refusal is recorded before any request is sent, keeping the pre-run
+    plan check ahead of partial external submission.
+    """
+    from reliability_safety_observability.langsmith_adapter import _RequestLedger
+
+    ledger = _RequestLedger(
+        max_requests=90,
+        reservation_per_request_usd=0.001,
+        run_cost_limit_usd=1.0,
+    )
+    assert ledger.plan_requests(90) is True  # 90 * 0.001 <= 1.0.
+    assert ledger.requests_sent == 0
+    insufficient = _RequestLedger(
+        max_requests=89,
+        reservation_per_request_usd=0.001,
+        run_cost_limit_usd=1.0,
+    )
+    assert insufficient.plan_requests(90) is False
+    assert insufficient.requests_sent == 0
+    assert insufficient.requests_refused == 90
+
+
+def test_live_branch_refuses_an_insufficient_budget_before_any_request(
+    monkeypatch,
+) -> None:
+    """The native live branch refuses an insufficient budget before transport.
+
+    This drives ``run_live_langsmith_verification`` itself rather than the
+    request ledger in isolation, so it establishes three things the ledger
+    unit test cannot: the configured read-back attempt limit is part of the
+    pre-run plan check, the refusal happens before any transport is
+    constructed, and no request is sent. Under a plan check that ignored the
+    configured attempt limit the estimated count would fit the cap below and
+    the branch would proceed to construct a transport, which the sentinel
+    replacement forbids.
+
+    The endpoint qualification is the only network-touching step of the live
+    branch and is replaced so the budget decision can be exercised
+    hermetically; nothing else of the branch is replaced.
+    """
+    import reliability_safety_observability.langsmith_adapter as adapter_module
+    from reliability_safety_observability.config import RuntimeSettings
+    from reliability_safety_observability.domain import ExecutionMode
+
+    monkeypatch.setattr(
+        adapter_module, "qualify_https_endpoint", lambda api_url: True
+    )
+
+    def _forbidden_transport(*args, **kwargs):
+        raise AssertionError(
+            "the live branch constructed a transport after a budget refusal"
+        )
+
+    monkeypatch.setattr(
+        adapter_module, "LangSmithSdkTransport", _forbidden_transport
+    )
+
+    runtime = RuntimeSettings(
+        mode=ExecutionMode.LIVE,
+        live_integrations_enabled=True,
+        provider_api_key=SecretStr("provider-key"),
+    )
+    for attempts, cap, estimated in ((1, 89, 90), (6, 169, 170)):
+        settings = settings_for(
+            max_http_requests=cap,
+            readback_attempts=attempts,
+        )
+        result = adapter_module.run_live_langsmith_verification(
+            runtime, settings, opt_in=True
+        )
+        assert result.outcome == RefusalSource.BUDGET
+        assert result.evidence_class is None
+        assert result.close_state == "not_started"
+        assert result.expected_examples == 12
+        assert result.expected_feedback == 55
+        assert result.confirmed_examples == 0
+        assert result.confirmed_feedback == 0
+        accounting = result.evidence
+        assert accounting["requests_sent"] == 0
+        assert accounting["requests_refused"] == estimated
+        assert accounting["cost_used_usd"] == 0.0
+        assert accounting["reservation_per_request_usd"] == 0.001
+        assert accounting["cost_limit_usd"] == 1.0
+        assert accounting["basis"] == "configured_reservation"
+        assert result.failure_stage == "budget_planning"
+        assert result.failure_category == "budget_refused"
+
+
+def test_reconciled_failure_result_retains_evidence_and_diagnostics() -> None:
+    """Failure-path reconstruction retains accounting and diagnostics of record.
+
+    The Step 287 live acceptance showed the native result reconstruction
+    omitted the evidence field, making available request accounting look
+    unavailable; this pins the corrected retention contract.
+    """
+    from uuid import uuid4
+
+    from reliability_safety_observability.langsmith_adapter import (
+        LiveVerificationResult,
+        _reconciled_result,
+    )
+
+    accounting = {
+        "cost_limit_usd": 1.0, "cost_used_usd": 0.003,
+        "reservation_per_request_usd": 0.001, "requests_sent": 3,
+        "requests_refused": 0, "basis": "configured_reservation",
+    }
+    result = LiveVerificationResult(
+        outcome="export_failed",
+        evidence_class=None,
+        run_id=uuid4(),
+        report_digest="0" * 64,
+        exported_subset=None,
+        expected_examples=12,
+        confirmed_examples=0,
+        expected_feedback=55,
+        confirmed_feedback=0,
+        close_state="closed",
+        evidence={"request_accounting": accounting},
+        failure_stage="submit",
+        failure_category="vendor_response_rejected",
+    )
+    reconciled = _reconciled_result(result, "closed")
+    assert reconciled.outcome == "export_failed"
+    assert reconciled.evidence_class is None
+    assert reconciled.close_state == "closed"
+    assert reconciled.evidence == {"request_accounting": accounting}
+    assert reconciled.failure_stage == "submit"
+    assert reconciled.failure_category == "vendor_response_rejected"
+
+
+def test_unavailable_accounting_is_never_represented_as_zero() -> None:
+    """A result without accounting shows it as unavailable, not as zero."""
+    from uuid import uuid4
+
+    from reliability_safety_observability.langsmith_adapter import (
+        LiveVerificationResult,
+    )
+
+    result = LiveVerificationResult(
+        outcome="export_failed",
+        evidence_class=None,
+        run_id=uuid4(),
+        report_digest="0" * 64,
+        exported_subset=None,
+        expected_examples=1,
+        confirmed_examples=0,
+        expected_feedback=1,
+        confirmed_feedback=0,
+        close_state="not_started",
+    )
+    assert result.evidence == {}
+    assert "request_accounting" not in result.evidence
+    assert result.evidence != {
+        "cost_limit_usd": 0.0, "cost_used_usd": 0.0,
+        "reservation_per_request_usd": 0.0, "requests_sent": 0,
+        "requests_refused": 0, "basis": "configured_reservation",
+    }
+
+
+def test_langsmith_failure_categories_are_bounded_and_secret_free() -> None:
+    """Classification uses exception identity only; canary payloads never leak."""
+    import requests.exceptions as requests_exceptions
+    from langsmith.utils import (
+        LangSmithAPIError,
+        LangSmithAuthError,
+        LangSmithError,
+    )
+
+    from reliability_safety_observability.langsmith_adapter import (
+        _bounded_category,
+        _failure_category_of,
+    )
+
+    canary = "lsv2_pt_offline_synthetic_canary_value"
+    cases = (
+        (LangSmithAuthError(f"invalid api key: {canary}"), "vendor_authentication_rejected"),
+        (LangSmithAPIError(f"server error: {canary}"), "vendor_response_rejected"),
+        (requests_exceptions.ConnectionError(canary), "transport_connectivity"),
+        (requests_exceptions.Timeout(f"timed out: {canary}"), "timeout"),
+        (LangSmithError(f"wrapped opaque failure: {canary}"), "unknown"),
+    )
+    for exc, expected in cases:
+        category = _failure_category_of(exc)
+        assert category == expected
+        assert _CANARY not in category
+        assert str(exc) not in category
+        assert repr(exc) not in category
+    assert _bounded_category("not-an-allowlisted-category") == "unknown"
 
 
 def test_plan_ids_are_deterministic_and_namespaced() -> None:
@@ -183,6 +400,216 @@ def test_langsmith_namespace_is_a_fixed_documented_uuid() -> None:
     from uuid import UUID
 
     assert UUID("7cc2a8e6-6d2c-5eb1-884f-c309ac2ca5c5") == LANGSMITH_NAMESPACE
+
+
+# ---------------------------------------------------------------------------
+# Existing-state reconciliation helpers and bounded diagnostics (Step 291).
+# ---------------------------------------------------------------------------
+
+
+class _Row:
+    """Minimal existing-row double with SDK-shaped attributes."""
+
+    def __init__(self, row_id: object, inputs: object, metadata: object = None) -> None:
+        self.id = row_id
+        self.inputs = inputs
+        self.metadata = {} if metadata is None else metadata
+
+
+def _reconcile_helpers():
+    """Import the reconciliation helpers under test."""
+    from reliability_safety_observability.langsmith_adapter import (
+        LangSmithExampleFragment,
+        _reconcile_examples,
+    )
+
+    return LangSmithExampleFragment, _reconcile_examples
+
+
+def _fragment(example_id: str, digest: str, metadata: object = None):
+    from reliability_safety_observability.langsmith_adapter import (
+        LangSmithExampleFragment,
+    )
+
+    return LangSmithExampleFragment(
+        example_id=example_id,
+        inputs={"scenario_id": "s", "input_digest": digest},
+        outputs={},
+        metadata={} if metadata is None else metadata,
+    )
+
+
+def test_reconcile_examples_reuses_equivalent_and_creates_only_missing() -> None:
+    """Equivalent existing rows are reused; missing rows are returned."""
+    _, reconcile = _reconcile_helpers()
+    planned = (
+        _fragment("a-1", "d1"),
+        _fragment("a-2", "d2"),
+        _fragment("a-3", "d3"),
+    )
+    existing = [_Row("a-1", {"input_digest": "d1"}), _Row("a-2", {"input_digest": "d2"})]
+    assert reconcile(planned, existing) == (_fragment("a-3", "d3"),)
+
+
+def test_reconcile_examples_fully_existing_creates_nothing() -> None:
+    """A fully equivalent existing dataset creates no examples."""
+    _, reconcile = _reconcile_helpers()
+    planned = (_fragment("a-1", "d1"), _fragment("a-2", "d2"))
+    existing = [
+        _Row("a-2", {"input_digest": "d2"}),
+        _Row("a-1", {"input_digest": "d1"}),
+    ]
+    assert reconcile(planned, existing) == ()
+
+
+def test_reconcile_examples_refuses_conflicting_digest() -> None:
+    """A same-id example with a different digest is incompatible state."""
+    _, reconcile = _reconcile_helpers()
+    planned = (_fragment("a-1", "d1"),)
+    with pytest.raises(LangSmithExportError) as exc_info:
+        reconcile(planned, [_Row("a-1", {"input_digest": "other"})])
+    assert exc_info.value.reason == RefusalSource.DATASET_MISMATCH
+
+
+def test_reconcile_examples_refuses_unknown_extra_row() -> None:
+    """An existing example the plan does not declare fails closed."""
+    _, reconcile = _reconcile_helpers()
+    planned = (_fragment("a-1", "d1"),)
+    with pytest.raises(LangSmithExportError) as exc_info:
+        reconcile(planned, [
+            _Row("a-1", {"input_digest": "d1"}),
+            _Row("foreign", {"input_digest": "dX"}),
+        ])
+    assert exc_info.value.reason == RefusalSource.DATASET_MISMATCH
+
+
+def test_reconcile_examples_refuses_malformed_row() -> None:
+    """A row without the contract digest cannot be verified equivalent."""
+    _, reconcile = _reconcile_helpers()
+    planned = (_fragment("a-1", "d1"),)
+    with pytest.raises(LangSmithExportError) as exc_info:
+        reconcile(planned, [_Row("a-1", {"scenario_id": "s"})])
+    assert exc_info.value.reason == RefusalSource.DATASET_MISMATCH
+    with pytest.raises(LangSmithExportError) as exc_info:
+        reconcile(planned, [_Row(None, {"input_digest": "d1"})])
+    assert exc_info.value.reason == RefusalSource.DATASET_MISMATCH
+
+
+def test_reconcile_examples_tolerates_duplicate_identical_rows() -> None:
+    """Repeated identical vendor rows are one confirmed existing state."""
+    _, reconcile = _reconcile_helpers()
+    planned = (_fragment("a-1", "d1"),)
+    existing = [
+        _Row("a-1", {"input_digest": "d1"}),
+        _Row("a-1", {"input_digest": "d1"}),
+    ]
+    assert reconcile(planned, existing) == ()
+
+
+def test_reconcile_examples_requires_the_planned_dataset_binding() -> None:
+    """An input digest alone does not establish example equivalence.
+
+    The planned metadata binds the committed dataset the scenario belongs to,
+    and that dataset digest is what binds the authored expected facts, so a row
+    whose dataset binding differs is not the same benchmark example.
+    """
+    _, reconcile = _reconcile_helpers()
+    binding = {"dataset_digest": "d" * 64, "dataset_version": "v1"}
+    planned = (_fragment("a-1", "d1", binding),)
+    # Equivalent: identical identifier, input digest and dataset binding.
+    assert reconcile(
+        planned, [_Row("a-1", {"input_digest": "d1"}, dict(binding))]
+    ) == ()
+    # A different dataset digest is incompatible state even though the
+    # identifier and the input digest agree.
+    with pytest.raises(LangSmithExportError) as exc_info:
+        reconcile(planned, [_Row(
+            "a-1", {"input_digest": "d1"},
+            {"dataset_digest": "e" * 64, "dataset_version": "v1"},
+        )])
+    assert exc_info.value.reason == RefusalSource.DATASET_MISMATCH
+    # A row without any dataset binding cannot be confirmed equivalent.
+    with pytest.raises(LangSmithExportError) as exc_info:
+        reconcile(planned, [_Row("a-1", {"input_digest": "d1"}, {})])
+    assert exc_info.value.reason == RefusalSource.DATASET_MISMATCH
+
+
+def test_equivalent_feedback_typed_comparison() -> None:
+    """The feedback equivalence check is exactly the read-back comparison."""
+    import types
+
+    from reliability_safety_observability.langsmith_adapter import (
+        LangSmithFeedbackFragment,
+        _equivalent_feedback,
+    )
+
+    fragment = LangSmithFeedbackFragment(
+        feedback_id="eval-1",
+        run_id="run-1",
+        key="a.metric",
+        score=0.5,
+        source_info={"evaluation_id": "eval-1", "other": "ignored"},
+    )
+    matching = types.SimpleNamespace(
+        run_id="run-1", key="a.metric", score=0.5,
+        feedback_source=types.SimpleNamespace(
+            metadata={"evaluation_id": "eval-1", "extra": "x"}),
+    )
+    assert _equivalent_feedback(matching, fragment) is True
+    for broken in (
+        types.SimpleNamespace(run_id="run-2", key="a.metric", score=0.5,
+                              feedback_source=types.SimpleNamespace(
+                                  metadata={"evaluation_id": "eval-1"})),
+        types.SimpleNamespace(run_id="run-1", key="a.other", score=0.5,
+                              feedback_source=types.SimpleNamespace(
+                                  metadata={"evaluation_id": "eval-1"})),
+        types.SimpleNamespace(run_id="run-1", key="a.metric", score=0.9,
+                              feedback_source=types.SimpleNamespace(
+                                  metadata={"evaluation_id": "eval-1"})),
+        types.SimpleNamespace(run_id="run-1", key="a.metric", score=0.5,
+                              feedback_source=types.SimpleNamespace(
+                                  metadata={"evaluation_id": "other"})),
+        types.SimpleNamespace(run_id="run-1", key="a.metric", score=0.5,
+                              feedback_source=None),
+        types.SimpleNamespace(run_id="run-1", key="a.metric", score=0.5),
+    ):
+        assert _equivalent_feedback(broken, fragment) is False
+
+
+def test_bounded_http_status_class_mapping_is_validated_and_allowlisted() -> None:
+    """Only validated integer statuses map; unknown stays None, never faked."""
+    from reliability_safety_observability.langsmith_adapter import (
+        _bounded_status_class,
+        _http_status_class_of,
+    )
+
+    assert _http_status_class_of(200) == "http_2xx_success"
+    assert _http_status_class_of(301) == "http_3xx_redirect"
+    assert _http_status_class_of(400) == "http_400_bad_request"
+    assert _http_status_class_of(401) == "http_401_unauthorized"
+    assert _http_status_class_of(403) == "http_403_forbidden"
+    assert _http_status_class_of(404) == "http_404_not_found"
+    assert _http_status_class_of(409) == "http_409_conflict"
+    assert _http_status_class_of(422) == "http_4xx_client_error"
+    assert _http_status_class_of(429) == "http_429_rate_limited"
+    assert _http_status_class_of(503) == "http_5xx_server_error"
+    for unavailable in (None, "409", 409.0, True, 99, 600, -1):
+        assert _http_status_class_of(unavailable) is None
+    assert _bounded_status_class("http_409_conflict") == "http_409_conflict"
+    assert _bounded_status_class("vendor said: 409") is None
+    assert _bounded_status_class(None) is None
+
+
+def test_bounded_operation_attribution_is_allowlisted() -> None:
+    """Only fixed application-owned operation identifiers are attributed."""
+    from reliability_safety_observability.langsmith_adapter import (
+        _bounded_operation,
+    )
+
+    assert _bounded_operation("feedback_reconcile") == "feedback_reconcile"
+    assert _bounded_operation("readback_feedback_list") == "readback_feedback_list"
+    assert _bounded_operation("POST /examples/bulk?x=1") is None
+    assert _bounded_operation(None) is None
 
 
 # ---------------------------------------------------------------------------
@@ -1059,3 +1486,67 @@ def test_ownership_timeout_close_busy_and_eventual_release(monkeypatch):
     close_outcome = asyncio.run(_close_state(transport, 30))
     assert close_outcome == "closed"  # Released only after resolution.
     assert executed == [1]  # Side effect ran exactly once.
+
+
+def test_validation_classifier_maps_documented_shapes_and_fails_safe():
+    """The 400/422 classifier emits only fixed tokens, never vendor content.
+
+    Documented shapes (the vendor's semantic-validation message bodies and
+    the published FastAPI validation-item list) map to fixed field tokens in
+    fixed precedence; every unsupported representation — empty, malformed
+    JSON, non-object JSON, unmatched content, authorization-shaped text,
+    deep nesting and oversized bodies — fails safe to a fixed token. No
+    vendor-derived string can become an output label.
+    """
+    documented = {
+        # Documented semantic-validation message shape (observed vendor 400
+        # bodies for run ingestion; the message names the invariant field).
+        b'{"error":"Bad request: invalid \'dotted_order\': trace_id '
+        b'11111111-1111-5111-8111-111111111111 does not match first part of '
+        b'dotted_order for run_id 22222222-2222-5222-8222-222222222222"}':
+            "validation_dotted_order",
+        b'{"detail":"dotted_order must contain a single part for root runs '
+        b'for run_id:a trace_id:b dotted_order:c parent_run_id:None"}':
+            "validation_dotted_order",
+        b'{"error":"Bad request: invalid \'dotted_order\': trace_id a does '
+        b'not match first part of dotted_order b for run_id c '
+        b'trace_id 99999999-9999-5999-8999-999999999999"}':
+            "validation_dotted_order",
+        b'{"error":"invalid reference_example_id for run_id a"}':
+            "validation_reference_example",
+        # Documented FastAPI validation-item shape (published schema).
+        b'{"detail":[{"loc":["body","trace_id"],"msg":"m","type":"missing"}]}':
+            "validation_trace_identity",
+        b'{"detail":[{"loc":["body","run_type"],"msg":"unexpected","type":"enum"}]}':
+            "validation_run_type",
+        b'{"detail":[{"loc":["body","end_time"],"msg":"m","type":"value_error"}]}':
+            "validation_run_timestamp",
+        # An arbitrary vendor field name can never become an output label.
+        b'{"detail":[{"loc":["body","custom_vendor_field"],"msg":"m","type":"missing"}]}':
+            "validation_missing_field",
+        b'{"detail":[{"loc":["body","another_unknown"],"msg":"m","type":"value_error"}]}':
+            "validation_structured_shape",
+        # Documented ErrorResponse shape with the details JSON string.
+        b'{"error":"Invalid request: missing required fields",'
+        b'"details":"{\\"field\\":\\"dataset_id\\",\\"reason\\":\\"required\\"}"}':
+            "validation_missing_field",
+        # Authorization-shaped content cannot escape into the token.
+        b'{"error":"Authorization: Bearer lsv2_pt_something rejected"}':
+            "validation_message_unmatched",
+    }
+    for body, expected in documented.items():
+        assert _validation_category_of_body(body) == expected
+    unsafe = {
+        b"": "validation_unstructured",
+        None: "validation_unstructured",
+        b"<html>gateway blocked</html>": "validation_unstructured",
+        b'["unexpected"]': "validation_unstructured",
+        b'"just a string"': "validation_unstructured",
+        b"123": "validation_unstructured",
+        b'{"unrelated": true}': "validation_unstructured",
+        (("[" * 60000) + ("]" * 60000)).encode("ascii"):
+            "validation_unstructured",
+        b"x" * (1_048_577): "validation_unstructured",
+    }
+    for body, expected in unsafe.items():
+        assert _validation_category_of_body(body) == expected

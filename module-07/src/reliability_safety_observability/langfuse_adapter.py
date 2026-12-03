@@ -22,7 +22,7 @@ import time
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 from uuid import UUID, uuid4
 
 from .config import RuntimeSettings
@@ -100,6 +100,200 @@ _MARKER_KEYS = frozenset(
 _MARKERS = frozenset({"[REDACTED]", "[OMITTED]", "[TRUNCATED]", "[UNSUPPORTED_TYPE]"})
 _MAX_DETAIL_DEPTH = 17
 _MAX_DETAIL_NODES = 2048
+
+# Sanitized live-failure diagnostics: fixed allowlisted stage and category
+# identifiers only. Classification never renders an exception message,
+# representation, vendor response body, header or any other captured payload;
+# it is derived from exception identity (type name) and application-owned
+# lifecycle state alone.
+_FAILURE_STAGES: Final = frozenset({"emit", "flush", "readback"})
+_FAILURE_CATEGORIES: Final = frozenset({
+    "malformed_record", "oversized_record", "observation_capacity_exhausted",
+    "adapter_closed", "transport_rejected",
+    "authentication_rejected", "authorization_rejected",
+    "vendor_response_rejected", "transport_connectivity", "timeout",
+    "lifecycle_busy", "readback_not_found", "unknown",
+})
+_VENDOR_REJECTION_ERROR_NAMES: Final = frozenset({
+    "Error", "ApiError", "NotFoundError", "MethodNotAllowedError",
+})
+_CONNECTIVITY_ERROR_NAMES: Final = frozenset({
+    "NetworkError", "ProtocolError", "ReadError", "WriteError", "CloseError",
+})
+# Bounded sanitized HTTP status classes and application-owned operation
+# identifiers for live-failure diagnostics. Both are fixed allowlists; a
+# status class is derived only from a validated integer status code carried
+# by the pinned SDK's typed export errors (never from exception message
+# text), and an operation identifier is assigned only where the application
+# itself established which native operation failed.
+_HTTP_STATUS_CLASS_BY_CODE: Final[dict[int, str]] = {
+    400: "http_400_bad_request",
+    401: "http_401_unauthorized",
+    403: "http_403_forbidden",
+    404: "http_404_not_found",
+    405: "http_405_method_not_allowed",
+    408: "http_408_request_timeout",
+    409: "http_409_conflict",
+    429: "http_429_rate_limited",
+}
+_HTTP_STATUS_CLASSES: Final = frozenset({
+    "http_1xx_informational", "http_2xx_success", "http_3xx_redirect",
+    "http_400_bad_request", "http_401_unauthorized", "http_403_forbidden",
+    "http_404_not_found", "http_405_method_not_allowed",
+    "http_408_request_timeout", "http_409_conflict", "http_429_rate_limited",
+    "http_4xx_client_error", "http_5xx_server_error",
+})
+# NOTE: this allowlist must not reuse the name of any other module-level
+# binding. A same-named module global would shadow this frozenset and silently
+# disable every operation attribution (the attribute lookup happens at call
+# time, not at definition time).
+_OPERATION_IDENTIFIERS: Final = frozenset({
+    "otlp_trace_export", "observations_readback",
+})
+
+
+def _http_status_class_of(value: object) -> str | None:
+    """Return the bounded status class of one validated HTTP status code.
+
+    Args:
+        value: A candidate status code; only an exact ``int`` in the range
+            100-599 is a validated status. ``None`` (no exposed status) stays
+            ``None``; anything else is unavailable and never invented.
+
+    Returns:
+        The fixed allowlisted status class identifier, or ``None``.
+    """
+    if type(value) is not int or not 100 <= value <= 599:
+        return None
+    specific = _HTTP_STATUS_CLASS_BY_CODE.get(value)
+    if specific is not None:
+        return specific
+    if value < 200:
+        return "http_1xx_informational"
+    if value < 300:
+        return "http_2xx_success"
+    if value < 400:
+        return "http_3xx_redirect"
+    if value < 500:
+        return "http_4xx_client_error"
+    return "http_5xx_server_error"
+
+
+def _bounded_status_class(value: object) -> str | None:
+    """Return ``value`` only when it is an allowlisted status class."""
+    return value if type(value) is str and value in _HTTP_STATUS_CLASSES else None
+
+
+def _bounded_operation(value: object) -> str | None:
+    """Return ``value`` only when it is an allowlisted operation identifier."""
+    return (
+        value
+        if type(value) is str and value in _OPERATION_IDENTIFIERS
+        else None
+    )
+
+
+# OTLP/HTTP response acceptance, grounded in the locally pinned
+# ``opentelemetry-proto`` 1.45.1 contract (``ExportTraceServiceResponse`` /
+# ``ExportTracePartialSuccess``): a ``partial_success`` with ``rejected_spans``
+# of 0 and an unset-or-empty ``error_message`` is explicitly equivalent to
+# full success, while a positive ``rejected_spans`` rejects that many spans.
+# OTLP/JSON follows protojson, so 64-bit integers are carried as decimal
+# strings; both spellings (proto field name and lowerCamelCase JSON name) are
+# evaluated identically.
+#
+# Vendor success-envelope contract (Langfuse v4 server, verified from the
+# published server sources v4.22.0 through main, web/src/pages/api/public/
+# otel/v1/traces/index.ts and web/src/server/otel/processOtelIngestion.ts):
+# a successful ingestion returns HTTP 200 whose JSON body is the ingestion
+# job receipt from publishToOtelIngestionQueue (``result.body ?? {}``) — a
+# non-OTLP JSON object, not the empty OTLP response message. The vendor's
+# own response model (OtelTraceResponse) explicitly allows extra fields, so
+# such an envelope is a legitimate success representation; the mandatory
+# bounded read-back, not the response body, is the ingestion confirmation.
+_OTLP_PARTIAL_SUCCESS_KEYS: Final = frozenset({"partialSuccess", "partial_success"})
+_OTLP_PARTIAL_SUCCESS_FIELDS: Final = frozenset({
+    "rejectedSpans", "rejected_spans", "errorMessage", "error_message",
+})
+
+
+def _partial_success_rejected(content: object) -> bool:
+    """Return whether one parsed OTLP partial-success content rejects data."""
+    if type(content) is not dict or set(content) - _OTLP_PARTIAL_SUCCESS_FIELDS:
+        return True
+    if len(set(content) & {"rejectedSpans", "rejected_spans"}) == 2:
+        # Both spellings of one protocol field cannot be present at once.
+        return True
+    if len(set(content) & {"errorMessage", "error_message"}) == 2:
+        return True
+    rejected = content.get("rejectedSpans", content.get("rejected_spans", 0))
+    if type(rejected) is str and rejected.isdigit():
+        rejected = int(rejected)
+    if type(rejected) is not int or rejected < 0:
+        return True
+    message = content.get("errorMessage", content.get("error_message"))
+    if message is not None and type(message) is not str:
+        return True
+    return rejected > 0
+
+
+def _otlp_response_accepted(content: object) -> bool:
+    """Return whether one parsed OTLP HTTP 2xx body denotes accepted data.
+
+    An empty body is the canonical full success. A body carrying an OTLP
+    ``partialSuccess``/``partial_success`` is evaluated against the pinned
+    OTLP contract above: rejected spans or an uninterpretable partial
+    success fail closed, so genuine partial rejection is never suppressed.
+    Any other parsed JSON object body is a legitimate vendor success
+    envelope (the Langfuse v4 ingestion-job receipt; see the vendor contract
+    note above): it is accepted here and the mandatory bounded read-back —
+    not the response body — remains the ingestion confirmation. A null
+    ``partial_success`` is protojson's encoding of an unset message field
+    and is therefore equivalent to the field being absent, so the
+    owned-receipt path and the SDK path accept it identically.
+    """
+    if content == {}:
+        return True
+    if type(content) is not dict:
+        return False
+    keys = set(content) & _OTLP_PARTIAL_SUCCESS_KEYS
+    if not keys:
+        # A vendor success envelope without OTLP partial-success content.
+        return True
+    if len(keys) == 2:
+        # Both spellings of one protocol field cannot be present at once.
+        return False
+    partial = content.get("partialSuccess", content.get("partial_success"))
+    if partial is None:
+        return True
+    return not _partial_success_rejected(partial)
+
+
+def _bounded_category(value: object) -> str:
+    """Return ``value`` only when it is an allowlisted category, else unknown."""
+    return value if type(value) is str and value in _FAILURE_CATEGORIES else "unknown"
+
+
+def _export_failure_category(exc: BaseException) -> str:
+    """Classify one export-boundary failure by exception identity only.
+
+    The classification inspects the exception's type name alone; the message,
+    arguments, vendor response body, headers and any other payload are never
+    read or rendered, so credential-shaped or vendor content cannot leak into
+    a diagnostic value. Unclassifiable failures remain honestly ``unknown``.
+    """
+    name = type(exc).__name__
+    if "Timeout" in name:
+        return "timeout"
+    if "Connect" in name or "SSL" in name or name in _CONNECTIVITY_ERROR_NAMES:
+        return "transport_connectivity"
+    if name == "UnauthorizedError":
+        return "authentication_rejected"
+    if name == "AccessDeniedError":
+        return "authorization_rejected"
+    if name in _VENDOR_REJECTION_ERROR_NAMES:
+        return "vendor_response_rejected"
+    return "unknown"
 
 
 class RefusalReason(StrEnum):
@@ -574,9 +768,20 @@ class LangfuseSink:
         self._accepted = 0
         self._refused = 0
         self._failed = 0
+        self._last_refusal: RefusalReason | None = None
         self._closed = False
         self._close_started = False
         self._running = False
+
+    @property
+    def last_refusal(self) -> RefusalReason | None:
+        """Return the sanitized refusal reason of the most recent send failure.
+
+        The value is a fixed secret-free ``RefusalReason``; it is diagnostic
+        evidence for the caller that raised it and carries no record, vendor
+        or credential content. ``None`` when nothing has been refused yet.
+        """
+        return self._last_refusal
 
     @property
     def status(self) -> LangfuseExportStatus:
@@ -615,7 +820,8 @@ class LangfuseSink:
                 refusal = exc.reason
         if refusal is not None or spec is None:
             self._refused += 1
-            raise LangfuseExportError(refusal or RefusalReason.MALFORMED)
+            self._last_refusal = refusal or RefusalReason.MALFORMED
+            raise LangfuseExportError(self._last_refusal)
 
         submitted = True
         try:
@@ -625,6 +831,7 @@ class LangfuseSink:
             submitted = False
         if not submitted:
             self._failed += 1
+            self._last_refusal = RefusalReason.TRANSPORT
             raise LangfuseExportError(RefusalReason.TRANSPORT)
         self._accepted += 1
 
@@ -740,6 +947,9 @@ class LangfuseSdkTransport:
             raise ConfigurationError("Langfuse transport requires enabled, complete settings.")
         self._settings = settings
         self._queue: list[LangfuseExportSpec] = []
+        self._failure_category: str | None = None
+        self._failure_status: str | None = None
+        self._failure_operation: str | None = None
         self._closed = False
         self._close_attempted = False
         self._close_result = False
@@ -818,20 +1028,88 @@ class LangfuseSdkTransport:
         return [OtelResourceSpan(resource=OtelResource(attributes=[]), scope_spans=[
             OtelScopeSpan(scope=OtelScope(name="module7.langfuse"), spans=spans)])]
 
+    @property
+    def failure_category(self) -> str | None:
+        """Return the bounded sanitized category of the most recent flush failure.
+
+        The value is one of the fixed allowlisted category identifiers in
+        ``_FAILURE_CATEGORIES`` (or ``None`` before any failure); it is derived
+        from exception identity and response emptiness alone and carries no
+        vendor message, body or header content.
+        """
+        return self._failure_category
+
+    @property
+    def http_status_class(self) -> str | None:
+        """Return the bounded status class of the most recent failed response.
+
+        The value is a fixed allowlisted identifier in ``_HTTP_STATUS_CLASSES``
+        (or ``None`` when no validated HTTP status was exposed at the failure
+        boundary). It is derived only from the pinned SDK's typed export
+        errors, which carry a validated integer ``status_code``, or from the
+        SDK's own return contract (a returned OTLP response is always 2xx);
+        never from exception message text, and never fabricated.
+        """
+        return self._failure_status
+
+    @property
+    def failed_operation(self) -> str | None:
+        """Return the bounded operation identifier of the most recent failure.
+
+        The value is one of the fixed application-owned identifiers in
+        ``_OPERATION_IDENTIFIERS`` (or ``None``); it is assigned only where the
+        application itself established which native operation failed and
+        carries no URL, payload or vendor content.
+        """
+        return self._failure_operation
+
     def flush(self) -> bool:
-        """Send finite queued batches exactly once; reject partial/malformed results."""
+        """Send finite queued batches exactly once; reject rejected/partial results.
+
+        A completed OTLP HTTP 2xx response is accepted exactly when its parsed
+        body denotes accepted data under the pinned OTLP contract: the
+        canonical empty body, or a ``partial_success`` whose rejected count is
+        zero and whose optional error message is empty or unset. Rejected
+        spans, malformed/unknown content and every non-2xx outcome still fail
+        closed; no successful HTTP status is treated as proof of complete
+        ingestion beyond that contract.
+        """
         if self._closed:
             return False
+        # Diagnostics describe only this flush; reset so a stale earlier
+        # failure can never label a later one.
+        self._failure_status = None
+        self._failure_operation = None
         while self._queue:
             batch = self._queue[:self._settings.flush_at]
             del self._queue[:len(batch)]  # Never retry an attempted batch implicitly.
-            response = self._client.opentelemetry.export_traces(
-                resource_spans=self._resource_spans(batch),
-                request_options={"max_retries": 0,
-                                 "timeout_in_seconds": self._settings.request_timeout_seconds},
-            )
-            if response.model_dump(exclude_none=True) != {}:
-                return False  # Includes partialSuccess/rejectedSpans/unknown content.
+            try:
+                response = self._client.opentelemetry.export_traces(
+                    resource_spans=self._resource_spans(batch),
+                    request_options={"max_retries": 0,
+                                     "timeout_in_seconds": self._settings.request_timeout_seconds},
+                )
+            except Exception as exc:
+                # Bounded sanitized classification of the flush failure:
+                # exception identity only, never its message or any payload.
+                self._failure_category = _export_failure_category(exc)
+                # The pinned SDK's typed export errors carry a validated
+                # integer ``status_code``; the class is read from that
+                # validated field alone, never from message text.
+                self._failure_status = _http_status_class_of(
+                    getattr(exc, "status_code", None)
+                )
+                self._failure_operation = "otlp_trace_export"
+                raise
+            content = response.model_dump(exclude_none=True)
+            if not _otlp_response_accepted(content):
+                # Rejected spans or an uninterpretable partial success. The
+                # pinned SDK returns only on an HTTP 2xx status, so the
+                # status class here is established by that contract alone.
+                self._failure_category = "vendor_response_rejected"
+                self._failure_status = "http_2xx_success"
+                self._failure_operation = "otlp_trace_export"
+                return False
         return True
 
     def close(self) -> bool:
@@ -853,11 +1131,22 @@ class LangfuseSdkTransport:
 
     def read_back(self, trace_id: str, span_ids: frozenset[str]) -> int:
         """Compare identifiers from one bounded public observations API page."""
-        response = self._client.observations.get_many(
-            trace_id=trace_id, fields="core,basic,metadata", limit=100,
-            request_options={"max_retries": 0,
-                             "timeout_in_seconds": self._settings.request_timeout_seconds},
-        )
+        try:
+            response = self._client.observations.get_many(
+                trace_id=trace_id, fields="core,basic,metadata", limit=100,
+                request_options={"max_retries": 0,
+                                 "timeout_in_seconds": self._settings.request_timeout_seconds},
+            )
+        except Exception as exc:
+            # The read-back request failed; record the same bounded sanitized
+            # diagnostics as flush and re-raise unchanged, so a read-back
+            # failure is attributed truthfully instead of left unclassified.
+            self._failure_category = _export_failure_category(exc)
+            self._failure_status = _http_status_class_of(
+                getattr(exc, "status_code", None)
+            )
+            self._failure_operation = "observations_readback"
+            raise
         found = set()
         for row in response.data:
             value = row.metadata.get("span_id") if isinstance(row.metadata, dict) else None
@@ -911,6 +1200,21 @@ class LiveVerificationResult:
         expected_observations: Observations exported.
         confirmed_observations: Expected span identifiers found by read-back.
         close_state: Final bounded adapter lifecycle state.
+        failure_stage: Sanitized stage of a failed export ("emit", "flush" or
+            "readback"), set only where the actual execution state establishes
+            the stage; None on confirmed outcomes.
+        failure_category: Bounded sanitized failure category from the fixed
+            allowlist in ``_FAILURE_CATEGORIES`` (literally "unknown" when the
+            underlying cause is not classifiable), set only on failed and
+            unconfirmed outcomes; never a vendor message or payload.
+        http_status_class: Bounded sanitized HTTP status class from the fixed
+            allowlist in ``_HTTP_STATUS_CLASSES``, set only where a validated
+            status was established at the actual failure boundary; None when
+            unavailable and never fabricated.
+        failed_operation: Bounded application-owned operation identifier from
+            the fixed allowlist in ``_OPERATION_IDENTIFIERS``, set only where the
+            application established which native operation failed; None when
+            attribution is not established.
     """
 
     outcome: LiveOutcome
@@ -919,6 +1223,10 @@ class LiveVerificationResult:
     expected_observations: int
     confirmed_observations: int
     close_state: LifecycleState
+    failure_stage: str | None = None
+    failure_category: str | None = None
+    http_status_class: str | None = None
+    failed_operation: str | None = None
 
 
 class ReadbackTransport(LangfuseTransport, Protocol):
@@ -993,27 +1301,64 @@ async def run_live_verification(
     pipeline = TelemetryPipeline(exporter=sink, limits=TelemetryLimits(max_events=2))
     confirmed = 0
     outcome = LiveOutcome.EXPORT_FAILED
+    failure_stage: str | None = None
+    failure_category: str | None = None
+    http_status_class: str | None = None
+    failed_operation: str | None = None
     try:
         exported = [await pipeline.emit(item) for item in observations]
-        if all(status is Delivery.EXPORTED for status in exported) and (
-            (await sink.flush()).state is LifecycleState.FLUSHED
-        ):
-            outcome = LiveOutcome.NOT_CONFIRMED
-            for attempt in range(settings.readback_attempts):
-                result, count, _ = await _run_bounded(
-                    lambda: chosen.read_back(trace_hex, span_ids),
-                    settings.lifecycle_timeout_seconds,
-                    owner=chosen,
+        if not all(status is Delivery.EXPORTED for status in exported):
+            failure_stage = "emit"
+            failure_category = _bounded_category(
+                sink.last_refusal.value if sink.last_refusal is not None else None
+            )
+        else:
+            flush_status = await sink.flush()
+            if flush_status.state is not LifecycleState.FLUSHED:
+                failure_stage = "flush"
+                failure_category = _bounded_category(
+                    _flush_failure_category(flush_status.state, chosen)
                 )
-                if result in {"timeout", "busy"}:
-                    break
-                if result == "ok" and type(count) is int:
-                    confirmed = max(confirmed, min(count, len(span_ids)))
-                if confirmed == len(span_ids):
-                    outcome = LiveOutcome.CONFIRMED
-                    break
-                if attempt + 1 < settings.readback_attempts:
-                    await sleep(settings.readback_interval_seconds)
+                http_status_class = _bounded_status_class(
+                    getattr(chosen, "http_status_class", None)
+                )
+                failed_operation = _bounded_operation(
+                    getattr(chosen, "failed_operation", None)
+                )
+            else:
+                outcome = LiveOutcome.NOT_CONFIRMED
+                timed_out = busy = failed = False
+                for attempt in range(settings.readback_attempts):
+                    result, count, _ = await _run_bounded(
+                        lambda: chosen.read_back(trace_hex, span_ids),
+                        settings.lifecycle_timeout_seconds,
+                        owner=chosen,
+                    )
+                    if result in {"timeout", "busy"}:
+                        timed_out, busy = result == "timeout", result == "busy"
+                        break
+                    if result == "failed":
+                        failed = True
+                    if result == "ok" and type(count) is int:
+                        confirmed = max(confirmed, min(count, len(span_ids)))
+                    if confirmed == len(span_ids):
+                        outcome = LiveOutcome.CONFIRMED
+                        break
+                    if attempt + 1 < settings.readback_attempts:
+                        await sleep(settings.readback_interval_seconds)
+                if outcome is not LiveOutcome.CONFIRMED:
+                    failure_stage = "readback"
+                    failure_category = (
+                        "timeout" if timed_out else "lifecycle_busy" if busy else
+                        _bounded_category(getattr(chosen, "failure_category", None))
+                        if failed else "readback_not_found"
+                    )
+                    http_status_class = _bounded_status_class(
+                        getattr(chosen, "http_status_class", None)
+                    ) if failed else None
+                    failed_operation = _bounded_operation(
+                        getattr(chosen, "failed_operation", None)
+                    ) if failed else None
     finally:
         closed = await sink.close()
     return LiveVerificationResult(
@@ -1024,7 +1369,25 @@ async def run_live_verification(
         expected_observations=len(span_ids),
         confirmed_observations=confirmed,
         close_state=closed.state,
+        failure_stage=failure_stage,
+        failure_category=failure_category,
+        http_status_class=http_status_class,
+        failed_operation=failed_operation,
     )
+
+
+def _flush_failure_category(state: LifecycleState, transport: object) -> str:
+    """Return the bounded sanitized category for one failed flush wait.
+
+    Timeout and busy waits are established by the bounded wait itself; any
+    other failure is classified by the transport's own recorded category when
+    it provides one, and remains honestly ``unknown`` otherwise.
+    """
+    if state is LifecycleState.FLUSH_TIMEOUT:
+        return "timeout"
+    if state is LifecycleState.BUSY:
+        return "lifecycle_busy"
+    return _bounded_category(getattr(transport, "failure_category", None))
 
 
 # Implementation reuse only: object identity is never used as evidence authority.
@@ -1147,7 +1510,8 @@ async def _verify_owned_network(
     sent, seen = set(), set()
     expected_path = str(settings.host) + "/api/public/"
     for method, url, outgoing, incoming in receipts:
-        if method == "POST" and url == expected_path + "otel/v1/traces" and incoming == {}:
+        if (method == "POST" and url == expected_path + "otel/v1/traces"
+                and _otlp_response_accepted(incoming)):
             for resource in outgoing.get("resourceSpans", []):
                 for scope in resource.get("scopeSpans", []):
                     for span in scope.get("spans", []):
@@ -1170,6 +1534,9 @@ async def _verify_owned_network(
         outcome=result.outcome, evidence_class=EvidenceClass.LIVE_VENDOR,
         trace_id=result.trace_id, expected_observations=result.expected_observations,
         confirmed_observations=result.confirmed_observations, close_state=result.close_state,
+        failure_stage=result.failure_stage, failure_category=result.failure_category,
+        http_status_class=result.http_status_class,
+        failed_operation=result.failed_operation,
     )
 
 

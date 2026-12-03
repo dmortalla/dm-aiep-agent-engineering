@@ -1148,9 +1148,10 @@ def test_14_claim_audit_requires_evidence(evidence, monkeypatch):
             mode="live", live_integrations_enabled=True, provider_api_key="controlled-fixture"
         ),
         live_config_resolver=lambda _: ("https://fixture.invalid", 5),
+        operator_funded_execution=True,
     )
 
-    def mock_verifier(grant):
+    def mock_verifier(_console, grant):
         calls.append(grant.provider)
         return {"outcome": "confirmed", "evidence_class": "mocked_provider_contract"}
 

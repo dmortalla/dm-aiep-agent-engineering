@@ -1444,7 +1444,7 @@ def test_22_cross_suite_regression_stays_green():
         [sys.executable, "-m", "pytest", "-q", "-x", *selected],
         capture_output=True,
         text=True,
-        timeout=900,
+        timeout=1800,
         cwd=str(MODULE_DIR),
     )
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-2000:]

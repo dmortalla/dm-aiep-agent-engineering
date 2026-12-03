@@ -1513,9 +1513,19 @@ def test_substituted_official_api_object_cannot_become_live(monkeypatch, no_exte
     assert no_external_network == []
 
 
-@pytest.mark.parametrize("reply", [{"partialSuccess": {"rejectedSpans": "1"}},
-                                  {"unexpected": "success"}])
-def test_public_api_partial_or_unrecognized_success_is_not_success(reply) -> None:
+@pytest.mark.parametrize(("reply", "accepted"), (
+    # A genuine OTLP partial rejection still fails the flush.
+    ({"partialSuccess": {"rejectedSpans": "1"}}, False),
+    # The Langfuse v4 server returns a successful ingestion's 200 body as
+    # the ingestion-job receipt envelope published by its OTLP handler
+    # (verified from the vendor's server sources, v4.22.0 through main);
+    # the vendor's own response model tolerates the extra fields, so this
+    # is a success representation, not an unrecognized failure.
+    ({"job": {"id": "otel-ingestion-job", "name": "OtelIngestionJob"}}, True),
+))
+def test_public_api_partial_rejection_fails_and_vendor_envelope_succeeds(
+    reply, accepted,
+) -> None:
     calls = []
 
     def respond(request):
@@ -1525,7 +1535,8 @@ def test_public_api_partial_or_unrecognized_success_is_not_success(reply) -> Non
     transport = LangfuseSdkTransport(sdk_settings(), http_transport=httpx.MockTransport(respond))
     sink = LangfuseSink(transport)
     run(emit_all(sink, observation()))
-    assert run(sink.flush()).state is LifecycleState.FLUSH_FAILED
+    expected = LifecycleState.FLUSHED if accepted else LifecycleState.FLUSH_FAILED
+    assert run(sink.flush()).state is expected
     assert len(calls) == 1
     run(sink.close())
     assert transport._http.is_closed

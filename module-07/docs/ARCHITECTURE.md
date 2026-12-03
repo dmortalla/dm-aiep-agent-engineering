@@ -6,6 +6,62 @@ APPROVED / FROZEN - Human-approved architecture, 2026-10-11.
 
 This architecture and its ADRs are human-approved and frozen. Implementation shall conform to this contract unless an explicitly approved architecture change supersedes it.
 
+## Step 300 amendment — hosted evidence and operator-funded execution boundary
+
+Status: APPROVED - human-approved 2026-12-01 within the Step 300 scope
+(WP4–WP6). Recorded in
+[ADR-007-014](adr/ADR-007-014-hosted-evidence-operator-funded-boundary.md).
+The frozen sections below are unchanged; this amendment adds one boundary
+and reconciles two statements with the implemented, human-approved
+enhancements.
+
+```mermaid
+flowchart TB
+    V[Anonymous browser session] --> APP[streamlit_app.py]
+    APP --> CB["ConsoleBoundary<br/>operator_funded_execution=False"]
+    CB --> DET[Deterministic workflow / benchmark / lab]
+    CB -. "issue / validate / consume / dispatch refused" .-> VER[Operator-funded verifiers<br/>Langfuse · LangSmith · Helicone]
+    APP --> HE[historical_evidence.py]
+    HE --> ASSET[(evidence_data/historical_vendor_evidence.json<br/>pinned canonical digest)]
+    APP --> BYOK[byok_evaluation.py]
+    BYOK -->|visitor key, explicit per-run authorization| OAI[OpenAI chat completions]
+    OP[Trusted operator process<br/>human-authorized] --> VER
+```
+
+```mermaid
+flowchart LR
+    LOAD[Read at most 64 KiB + 1 byte] --> SIZE{"≤ 64 KiB, UTF-8 JSON with unique keys?"}
+    SIZE -- no --> REJ[HistoricalEvidenceError → one safe warning]
+    SIZE -- yes --> DIG{Canonical digest = pinned?}
+    DIG -- no --> REJ
+    DIG -- yes --> SHAPE{"Exact fields, vendor order,<br/>lifecycle, accounting, text allowlist?"}
+    SHAPE -- no --> REJ
+    SHAPE -- yes --> VIEW[Read-only historical records]
+```
+
+Reconciled statements:
+
+- *Streamlit Architecture* says credentials are never entered into the UI.
+  That remains true for operator credentials. The human-approved Chunk 1
+  BYOK enhancement lets a visitor enter **their own** OpenAI key, used
+  transiently for one explicitly authorized bounded run, never persisted and
+  never used for operator-funded execution.
+- *Deployment Posture* says live integrations are enabled through
+  environment configuration. On the public console, environment
+  configuration no longer enables operator-funded verification; it runs
+  only from a trusted, non-browser operator process.
+
+Evidence presentation classes on the hosted console:
+
+| Presentation | Class | Meaning |
+| --- | --- | --- |
+| Historical vendor evidence | `live_vendor` (historical, direct or derived) | Accepted past verification; viewing it is not an invocation |
+| BYOK model check | `live_model` | Current visitor-funded model execution |
+| Workflow, benchmark | `deterministic_fixture` | Local deterministic evidence |
+| Failure lab | `simulated_failure` | Controlled recovery evidence |
+| Adapter contract tests | `mocked_provider_contract` | Offline contract evidence |
+| Helicone | none (deferred) | No live claim |
+
 ## Human-approved Option 1 amendment — immutable evidence
 
 This amendment implements the human-approved Option 1 decision; its detailed

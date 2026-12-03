@@ -49,6 +49,13 @@ from reliability_safety_observability.failure_lab import (  # noqa: E402
     _SLUGS,
     ScenarioKind,
 )
+from reliability_safety_observability.historical_evidence import (  # noqa: E402
+    ClassificationBasis,
+    HistoricalEvidenceError,
+    HistoricalStatus,
+    load_historical_vendor_evidence,
+    public_projection,
+)
 
 _APPLICATION_TITLE = "Module 7 Observation and Evaluation Console"
 # Retained-credential inactivity lifetime (monotonic seconds).  The
@@ -161,11 +168,21 @@ def boundary() -> ConsoleBoundary:
     registries, so there is no process-global retention.  A boundary that was
     not created for this exact session is foreign and is replaced, failing
     closed rather than transferring another session's authority.
+
+    Every browser session is an anonymous visitor, so the boundary is always
+    built without operator-funded execution authority: server configuration
+    can never let a visitor start a verifier that spends operator funds.
     """
     anchor = _session_anchor()
     console = st.session_state.get(_BOUNDARY_KEY)
-    if not isinstance(console, ConsoleBoundary) or not console.owned_by(anchor):
-        console = ConsoleBoundary(RuntimeSettings(), session_anchor=anchor)
+    if (
+        type(console) is not ConsoleBoundary
+        or not console.owned_by(anchor)
+        or console.operator_funded_execution
+    ):
+        console = ConsoleBoundary(
+            RuntimeSettings(), session_anchor=anchor, operator_funded_execution=False
+        )
         st.session_state[_BOUNDARY_KEY] = console
     return console
 
@@ -284,15 +301,18 @@ def synchronize_comparison(
     return console.comparison_receipts()
 
 
-def run_live_verifier(grant: LiveGrant) -> dict[str, object]:
-    """Call one existing verifier with a consumed boundary grant only.
+def run_live_verifier(console: ConsoleBoundary, grant: LiveGrant) -> dict[str, object]:
+    """Claim a consumed grant once before calling an existing verifier.
 
     The grant carries the exact configuration the human confirmed.  The
     verifiers own all configuration, authorization, endpoint, timeout, cost,
     provenance, redaction, and lifecycle decisions. This function does not
     create a provider client or transport and never displays a secret.
     """
-    provider, runtime, settings = grant.provider, grant.runtime, grant.settings
+    action = console.claim_live_grant(grant) if type(console) is ConsoleBoundary else None
+    if action is None:
+        raise PermissionError("A fresh operator verification grant is required.")
+    provider, runtime, settings = action.provider, action.runtime, action.settings
     if provider == "Langfuse":
         from reliability_safety_observability.langfuse_adapter import run_live_verification
         from reliability_safety_observability.langfuse_config import LangfuseSettings
@@ -393,6 +413,10 @@ def overview(console: ConsoleBoundary) -> None:
             {"class": "live_vendor", "boundary": "Only the exact qualified provider verification."},
             {"class": "live_model", "boundary": "Only the exact qualified model-backed result."},
         ]
+    )
+    st.caption(
+        "Accepted historical live_vendor results are shown read-only on the "
+        "Provider evidence tab. Viewing them is not a new vendor request."
     )
 
 
@@ -1039,53 +1063,146 @@ def byok_model_check(console: ConsoleBoundary) -> None:
     )
 
 
+_BASIS_LABELS: Final = {
+    ClassificationBasis.DIRECTLY_RECORDED: "directly recorded",
+    ClassificationBasis.DERIVED_FROM_RECORDED_EXECUTION: "derived from recorded execution",
+    ClassificationBasis.NOT_APPLICABLE: "not applicable",
+}
+
+
+def historical_vendor_evidence() -> None:
+    """Render the accepted historical vendor evidence, read-only.
+
+    The records come from one bundled, digest-pinned asset.  Rendering
+    them needs no credential, makes no vendor or model request, and never
+    turns a historical result into a new invocation.  An altered or
+    malformed asset is refused and nothing is shown in its place.
+    """
+    # Markdown h3 keeps the visual level of st.subheader while leaving the
+    # accepted subheader sequence of the earlier tabs unchanged.
+    st.markdown("### Accepted historical vendor evidence")
+    guidance(
+        "Genuine, previously accepted Langfuse and LangSmith live verifications, "
+        "and the approved Helicone deferral.",
+        "Read the summary, then expand a vendor to inspect provenance, counts, "
+        "accounting, and limitations.",
+        "Read-only historical records, each with an explicit direct or derived "
+        "classification basis.",
+        "Past vendor acceptance is shown from a bundled evidence record; viewing it needs "
+        "no credentials and sends no vendor or model request.",
+    )
+    try:
+        evidence = load_historical_vendor_evidence()
+    except HistoricalEvidenceError:
+        st.warning(
+            "The historical vendor evidence could not be verified, so nothing is "
+            "displayed in its place. No vendor request was made.",
+            title="Historical evidence unavailable",
+        )
+        return
+    st.caption(
+        "These are historical records, not new invocations. They were accepted "
+        "in earlier engineering steps and are loaded from a bundled asset "
+        f"whose canonical digest is pinned ({evidence.digest[:12]}…)."
+    )
+    st.table(
+        [
+            {
+                "vendor": record.display_name,
+                "status": record.status.value,
+                "evidence_class": (
+                    record.evidence_class.value
+                    if record.evidence_class is not None
+                    else "none (not executed)"
+                ),
+                "classification_basis": _BASIS_LABELS[record.classification_basis],
+                "accepted_at_step": record.acceptance_step or "deferred",
+            }
+            for record in evidence.records
+        ]
+    )
+    for record in evidence.records:
+        view = public_projection(record)
+        if record.status is HistoricalStatus.ACCEPTED:
+            heading = (
+                f"{record.display_name} — accepted historical live_vendor "
+                f"({_BASIS_LABELS[record.classification_basis]})"
+            )
+        else:
+            heading = f"{record.display_name} — live acceptance deferred"
+        with st.expander(heading):
+            st.markdown(f"**Integration purpose:** {record.integration_purpose}")
+            verdict_label = (
+                "Langfuse lane verdict" if record.vendor == "langfuse" else "Runner verdict"
+            )
+            st.table(
+                [
+                    {"fact": "Execution step", "value": view["execution_step"]},
+                    {"fact": "Execution date (UTC)", "value": view["execution_date_utc"]},
+                    {"fact": verdict_label, "value": view["runner_verdict"]},
+                    {"fact": "Formal acceptance step", "value": view["acceptance_step"]},
+                    {"fact": "Outcome", "value": view["outcome"]},
+                    {"fact": "Export subset", "value": view["export_subset"]},
+                    {"fact": "Resource close state", "value": view["close_state"]},
+                ]
+            )
+            if view["counts"]:
+                st.caption("Expected versus vendor-confirmed read-back counts.")
+                st.table(view["counts"])
+            if view["request_accounting"] is not None:
+                st.caption("Request accounting as recorded; unrecorded values are not inferred.")
+                st.json(view["request_accounting"])
+            if view["nominal_reservation"] is not None:
+                st.caption(
+                    "Nominal reservation: application budget accounting, "
+                    "not vendor billing."
+                )
+                st.json(view["nominal_reservation"])
+            st.markdown("**Limitations and scope**")
+            st.markdown("\n".join(f"- {item}" for item in record.limitations))
+            if view["source_evidence_sha256"]:
+                st.caption("Authenticated source evidence report digests (SHA-256).")
+                st.json(view["source_evidence_sha256"], expanded=False)
+
+
 def providers(console: ConsoleBoundary) -> None:
     st.header("Provider evidence")
     guidance(
-        "The distinction between local evidence and an optional separately verified "
-        "provider interaction.",
-        "Inspect status; configure live evidence only through the external approved "
-        "configuration path.",
-        "Live evidence remains unavailable by default and no network request is made here.",
-        "Credentials never grant authority and deterministic results are never upgraded.",
+        "The separation between accepted historical vendor evidence, local evidence, "
+        "and operator-funded provider verification.",
+        "Inspect the historical records; note that operator-funded verification "
+        "cannot be started from this console.",
+        "Historical records render without credentials; the verifier controls stay "
+        "disabled and no network request is made here.",
+        "Anonymous visitors cannot spend operator funds, credentials never grant "
+        "authority, and deterministic or historical results are never upgraded.",
     )
+    historical_vendor_evidence()
+    st.markdown("### Operator-funded verification")
     status = "configuration-gated" if console.live_available else "Live evidence unavailable."
     if not console.live_available:
         st.info(
-            "**Live evidence is intentionally configuration-gated.**\n\n"
-            "Module-level prerequisites (all required before anything "
-            "enables): `MODULE7_MODE=live`, "
-            "`MODULE7_LIVE_INTEGRATIONS_ENABLED=true`, and a non-blank "
-            "`MODULE7_PROVIDER_API_KEY`, supplied outside the application "
-            "as MODULE7_-prefixed environment settings.\n\n"
-            "Each verifier additionally requires its own configuration:\n\n"
-            "- **Langfuse**: `MODULE7_LANGFUSE_ENABLED=true`, "
-            "`MODULE7_LANGFUSE_PUBLIC_KEY`, `MODULE7_LANGFUSE_SECRET_KEY`, "
-            "and `MODULE7_LANGFUSE_HOST` (validated HTTPS or loopback).\n"
-            "- **LangSmith**: `MODULE7_LANGSMITH_ENABLED=true`, "
-            "`MODULE7_LANGSMITH_API_KEY`, `MODULE7_LANGSMITH_API_URL` "
-            "(required once enabled), `MODULE7_LANGSMITH_RESERVATION_PER_"
-            "REQUEST_USD`, and `MODULE7_LANGSMITH_RUN_COST_LIMIT_USD`.\n"
-            "- **Helicone**: `MODULE7_HELICONE_ENABLED=true`, "
-            "`MODULE7_HELICONE_API_KEY`, "
-            "`MODULE7_HELICONE_GATEWAY_BASE_URL`, "
-            "`MODULE7_HELICONE_EVIDENCE_API_BASE_URL`, "
-            "`MODULE7_HELICONE_PROVIDER_TARGET_URL`, "
-            "`MODULE7_HELICONE_RESERVATION_PER_REQUEST_USD`, and "
-            "`MODULE7_HELICONE_RUN_COST_LIMIT_USD`.\n\n"
-            "While these are absent, the confirmation checkbox and the "
-            "**Generate bounded live evidence** button stay disabled and "
-            "no network request is made. When they apply, the checkbox "
-            "enables and an explicit confirmation issues a one-time "
-            "receipt that is consumed at the boundary when the button is "
-            "clicked.\n\n"
+            "**Operator-funded live verification is disabled on this console.**\n\n"
+            "The Langfuse, LangSmith and Helicone verifiers run on "
+            "administrator-supplied, server-side credentials. This console "
+            "has no visitor authentication, so its session boundary refuses "
+            "operator-funded verification for every browser session, even "
+            "when the server is configured (`MODULE7_MODE=live`, "
+            "`MODULE7_LIVE_INTEGRATIONS_ENABLED=true`, and each verifier's "
+            "own MODULE7_-prefixed settings). The refusal is enforced where "
+            "a confirmation is issued and consumed, not only by disabling "
+            "these controls.\n\n"
+            "Operator verification remains configuration-gated and "
+            "human-authorized, and runs only from a trusted, non-browser "
+            "operator process. Its accepted results are the historical "
+            "records above.\n\n"
             "**Difference from OpenAI BYOK:** BYOK live mode is a "
             "per-session evaluation in which each reviewer supplies a "
-            "personal key for a bounded model run; Provider evidence "
-            "delegates to server-side, administrator-configured "
-            "verifiers and must never run on a public visitor's "
-            "credentials. Provider verification remains optional and "
-            "separately gated; deterministic evidence is unaffected.",
+            "personal key for a bounded model run, so the visitor, not the "
+            "operator, funds it. Provider evidence would delegate to "
+            "server-side, administrator-configured verifiers and must never "
+            "run for an anonymous visitor. Deterministic evidence is "
+            "unaffected.",
             title="Why live evidence is unavailable",
         )
     attempt_notice = st.empty()
@@ -1124,7 +1241,7 @@ def providers(console: ConsoleBoundary) -> None:
         if grant is not None:
             st.session_state._live_attempt_status = "attempted"
             try:
-                st.session_state.live_result = run_live_verifier(grant)
+                st.session_state.live_result = run_live_verifier(console, grant)
                 st.session_state._live_attempt_status = (
                     "confirmed"
                     if st.session_state.live_result.get("outcome") == "confirmed"

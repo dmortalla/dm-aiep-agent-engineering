@@ -239,6 +239,15 @@ class ConsoleBoundary:
     ``session_anchor`` is the server-side per-session object the boundary was
     created for.  It is held by identity so a boundary substituted into a
     different session is recognized as foreign and replaced, never adopted.
+
+    Operator-funded verification (the Langfuse, LangSmith and Helicone
+    verifiers run on server-side, administrator-supplied credentials) is
+    refused by default.  The reviewer console has no visitor authentication,
+    so every browser session is anonymous; server configuration alone must
+    therefore never let a visitor spend operator funds.  Only a trusted,
+    non-browser composition may pass ``operator_funded_execution=True``, and
+    only the exact boolean ``True`` is accepted.  Visitor-funded BYOK
+    evaluation is a separate path and is unaffected.
     """
 
     def __init__(
@@ -247,8 +256,10 @@ class ConsoleBoundary:
         *,
         live_config_resolver: LiveConfigResolver | None = None,
         session_anchor: object | None = None,
+        operator_funded_execution: bool = False,
     ) -> None:
         self._settings = settings or RuntimeSettings()
+        self._operator_funded_execution = operator_funded_execution is True
         self._session_anchor = session_anchor
         self._owner = secrets.token_hex(16)
         self._runs: OrderedDict[str, tuple[object, str, int, BenchmarkReceipt]] = OrderedDict()
@@ -258,6 +269,7 @@ class ConsoleBoundary:
         self._live_lock = Lock()
         self._resolve_live_config = live_config_resolver or resolve_provider_settings
         self._live_current: _LiveRecord | None = None
+        self._pending_live_grant: tuple[LiveGrant, str, RuntimeSettings, object] | None = None
         self._live_ledger: OrderedDict[str, LiveReceiptState] = OrderedDict()
 
     @property
@@ -275,11 +287,31 @@ class ConsoleBoundary:
         return self._settings.mode.value
 
     @property
-    def live_available(self) -> bool:
-        """Return whether runtime configuration has opted into live mode."""
+    def live_configured(self) -> bool:
+        """Return whether server runtime configuration has opted into live mode.
+
+        Configuration is reported for transparency only; it never grants
+        operator-funded execution by itself (see :attr:`live_available`).
+        """
         return (
             self._settings.mode is ExecutionMode.LIVE and self._settings.live_integrations_enabled
         )
+
+    @property
+    def operator_funded_execution(self) -> bool:
+        """Return whether this composition may run operator-funded verifiers."""
+        return self._operator_funded_execution
+
+    @property
+    def live_available(self) -> bool:
+        """Return whether operator-funded verification may be confirmed here.
+
+        Both an explicit trusted composition and live configuration are
+        required.  Every confirmation, validation, and consumption path checks
+        this property, so the refusal holds at the execution boundary rather
+        than only in presentation controls.
+        """
+        return self._operator_funded_execution and self.live_configured
 
     def issue_live_confirmation(self, provider: str) -> LiveAuthorizationReceipt | None:
         """Record one fresh confirmation bound to the provider and its configuration.
@@ -296,6 +328,7 @@ class ConsoleBoundary:
         except Exception:  # Unresolvable configuration fails closed.
             return None
         with self._live_lock:
+            self._pending_live_grant = None
             self._retire_current(LiveReceiptState.SUPERSEDED)
             receipt = LiveAuthorizationReceipt(token=secrets.token_urlsafe(32), provider=provider)
             self._live_current = _LiveRecord(
@@ -312,6 +345,7 @@ class ConsoleBoundary:
     def invalidate_live_confirmation(self) -> None:
         """Invalidate any outstanding confirmation when the requested action changes."""
         with self._live_lock:
+            self._pending_live_grant = None
             self._retire_current(LiveReceiptState.INVALIDATED)
 
     def live_receipt_state(self, receipt: object) -> LiveReceiptState | None:
@@ -345,7 +379,19 @@ class ConsoleBoundary:
             if record is None or not self._validate(receipt, provider, current_settings):
                 return None
             self._retire_current(LiveReceiptState.CONSUMED)
-            return LiveGrant(provider=provider, runtime=record.runtime, settings=record.settings)
+            grant = LiveGrant(provider=provider, runtime=record.runtime, settings=record.settings)
+            self._pending_live_grant = (grant, provider, record.runtime, record.settings)
+            return grant
+
+    def claim_live_grant(self, grant: object) -> LiveGrant | None:
+        """Claim the exact pending grant once and return the boundary's recorded action."""
+        with self._live_lock:
+            pending = self._pending_live_grant
+            if pending is None or pending[0] is not grant or not self.live_available:
+                return None
+            self._pending_live_grant = None
+            _, provider, runtime, settings = pending
+            return LiveGrant(provider=provider, runtime=runtime, settings=settings)
 
     def update_runtime_settings(self, settings: RuntimeSettings) -> None:
         """Apply server-resolved settings and invalidate any outstanding receipt.
@@ -356,6 +402,7 @@ class ConsoleBoundary:
         """
         with self._live_lock:
             self._settings = settings
+            self._pending_live_grant = None
             self._retire_current(LiveReceiptState.INVALIDATED)
 
     def _current_settings(self, provider: str) -> object | None:

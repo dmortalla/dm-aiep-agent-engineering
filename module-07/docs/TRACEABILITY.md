@@ -151,3 +151,23 @@ Tests 2–3 require fabricated relationship/lab support rejection. Test 10 requi
 policy outcome evidence from the accepted producer, including refusal paths.
 
 It does not freeze architecture. Architecture remains subject to research, design, ADRs, validation, and subsequent human approval.
+
+## Step 300 hosted evidence and deployment reconciliation
+
+Lifecycle for every row: implemented and locally verified in Step 300;
+independent review pending; not published or deployed. Additive engineering
+controls are mapped to existing requirement identifiers; no requirement was
+added or reinterpreted. Decision record:
+[ADR-007-014](adr/ADR-007-014-hosted-evidence-operator-funded-boundary.md).
+
+| Requirement | Step 300 implementation | Verification (offline) | Evidence class shown |
+| --- | --- | --- | --- |
+| REQ-TOOL-002 | Historical Langfuse record: accepted Step 294, 2/2 observations, closed, directly recorded | `tests/test_historical_evidence.py` (record, projection, console) | historical `live_vendor` |
+| REQ-TOOL-001 | Historical LangSmith record: Step 298 runner verdict `not_confirmed` preserved, accepted Step 299, 12/12 and 55/55, 77/0/120, nominal reservation not billing, derived basis | `tests/test_historical_evidence.py` | historical `live_vendor` (derived) |
+| REQ-TOOL-003 | Helicone deferral record with no evidence class, counts or accounting | `tests/test_historical_evidence.py` | none (deferred) |
+| REQ-SRC-003, REQ-DOD-004 | Fixture, mock, simulation and model classes cannot be promoted into historical vendor evidence; pinned canonical digest | parametrized promotion and digest tests | — |
+| REQ-SEC-002, REQ-SEC-008 | Browser sessions reject trusted composition and cannot obtain or claim operator-funded grants. Direct dispatch requires a boundary-owned grant that can be claimed once. | anonymous-session and direct dispatch tests in `tests/test_historical_evidence.py`; ledger tests in `tests/test_story9_console.py` | — |
+| REQ-SEC-006 | Public projection allowlist; text refusal for paths, URLs, e-mail, credentials, vendor identifiers | sensitive-text and projection tests | — |
+| REQ-COST-001, REQ-COST-003, REQ-COST-004 | No request on startup, navigation or rerun; no operator-funded BYOK fallback; live suites opt-in | subprocess startup test with full live configuration; BYOK fallback test | — |
+| REQ-UI-001, REQ-UI-002, REQ-UI-004 | Provider evidence tab: four-part guidance, historical records, operator-boundary explanation | console rendering tests; `tests/test_story9_console.py` guidance tests | — |
+| REQ-DEL-001 | Deployment readiness: entrypoint bootstrap, cwd-independent asset loading, locked dependencies beside the entrypoint, runbook and rollback | deployment tests; [DEPLOYMENT.md](DEPLOYMENT.md) | — |
