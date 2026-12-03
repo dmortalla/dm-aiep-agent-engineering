@@ -2,10 +2,19 @@
 
 import asyncio
 import os
+import sys
+from pathlib import Path
 
 import streamlit as st
 
-from module10_ai.reviewer import cloud_evidence_report, exercise
+# Source-layout hosts (such as Streamlit Community Cloud) do not install the
+# project package, so make the sibling src/ directory importable. Appended, so
+# an installed package or PYTHONPATH entry keeps precedence; added once per process.
+SOURCE_ROOT = str(Path(__file__).resolve().parents[1] / "src")
+if SOURCE_ROOT not in sys.path:
+    sys.path.append(SOURCE_ROOT)
+
+from module10_ai.reviewer import cloud_evidence_report, exercise  # noqa: E402
 
 # Hosted mode is set only by the reviewer deployment unit. It disables the
 # operator-supplied evidence-file section because a hosted server must not
