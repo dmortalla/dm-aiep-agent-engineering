@@ -634,14 +634,14 @@ def monitor_query(app: str, revision: str, request_id: str) -> str:
             and re.fullmatch(re.escape(app) + r"--[a-z0-9-]{1,64}", revision) is not None
             and re.fullmatch(r"[a-f0-9]{32}", request_id) is not None,
             "Unsafe telemetry query scope rejected.")
-    # Every accepted predicate is carried in ONE where conjunction. The Step
-    # 435 operational evidence demonstrated that this workspace evaluates the
-    # identical predicate set correctly in a single clause while the previous
-    # multi-clause text returned an empty aggregate for the same data, scanned
-    # set and time window; chained where clauses are the same logical
-    # conjunction, so the accepted correlation, revision, schema and time
-    # predicates, the countif thresholds and the fail-closed aggregate shape
-    # are all preserved unchanged.
+    # Every accepted predicate is carried in ONE where conjunction. Step 435
+    # observed an empty aggregate from the previous multi-clause text and the
+    # qualifying aggregate from a single clause; the cause was not established.
+    # In Step 439.2 both formulations qualified when replayed on recorded runs
+    # with a widened time window, so a persistent query-engine defect is not
+    # established (response caching is a likely but unproven explanation).
+    # Chained where clauses are the same logical conjunction; the single-clause
+    # formulation remains the accepted one.
     return (
         "ContainerAppConsoleLogs_CL | extend record=parse_json(Log_s) "
         "| where TimeGenerated > ago(10m) "
@@ -700,8 +700,13 @@ def verify(config: AzureConfig, digest: str, expected_subscription: str, *,
     query = monitor_query(config.names["app"], revision, request_id)
     workspace = state["workspace"]["properties"]["customerId"]
     for attempt in range(6):
+        # Azure Monitor may answer repeated query text from its response cache,
+        # which would hide telemetry ingested after an early empty reply. A KQL
+        # line comment built only from this bounded counter makes each poll's
+        # text distinct; the per-run correlation digest already separates runs.
         rows = az_read(("monitor", "log-analytics", "query"), "--workspace", workspace,
-                       "--analytics-query", query, "--timespan", "PT10M",
+                       "--analytics-query", f"{query} // receipt-poll={attempt + 1}",
+                       "--timespan", "PT10M",
                        subscription=subscription, label="monitor-log-analytics",
                        phase="monitor-receipt")
         if _monitor_receipt_satisfied(rows):

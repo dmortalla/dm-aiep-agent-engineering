@@ -697,14 +697,14 @@ def test_monitor_query_is_correlated_and_minimized() -> None:
 def test_monitor_query_is_a_single_clause_conjunction() -> None:
     """Every accepted receipt predicate rides in one where clause, unchanged.
 
-    The Step 435 operational evidence demonstrated that this workspace's query
-    evaluation returns an empty aggregate for the identical predicate set when
-    split across multiple where clauses, and the correct qualifying aggregate
-    (successes=2/failures=1 against the accepted thresholds) when the same
-    conditions form a single where conjunction. This pins the corrected
-    formulation: the same correlation, revision, schema and time predicates in
-    one clause, the same countif thresholds and the same minimized projection,
-    so no acceptance semantic is weakened while the workspace evaluates it.
+    Step 435 observed an empty aggregate from the multi-clause formulation and
+    the qualifying successes=2/failures=1 aggregate from a single conjunction;
+    the cause was not established. In Step 439.2 both formulations qualified when
+    replayed on recorded runs with a widened time window, so a persistent
+    query-engine defect is not established; response caching is a likely but
+    unproven explanation. This pins the accepted formulation: the same
+    correlation, revision, schema and time predicates in one clause, the same
+    countif aggregates and the same minimized projection.
     """
     request_id = "b" * 32
     app = CONFIG.names["app"]
@@ -790,16 +790,167 @@ def test_monitor_receipt_accepts_only_valid_counts(
 
 
 def test_monitor_retry_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Bound ingestion lag to six queries and five sleeps without repeating HTTP traffic."""
-    queries, sleeps, http_calls = [], [], []
+    """Bound ingestion lag to six queries and five sleeps without repeating HTTP traffic.
+
+    Exhaustion fails closed, and the six polls differ from the accepted query
+    only by their attempt-numbered comment, so none repeats another's text.
+    """
+    queries, sleeps, http_calls, health_calls = [], [], [], []
     monkeypatch.setattr(deployment, "collect", lambda *args, **kwargs: observed())
     monkeypatch.setattr(deployment, "https_checks", lambda *args: http_calls.append(args))
-    monkeypatch.setattr(deployment, "reviewer_health_check", lambda *a: None)
+    monkeypatch.setattr(deployment, "reviewer_health_check", health_calls.append)
     monkeypatch.setattr(deployment, "az_read", lambda *args, **kwargs: queries.append(args) or [])
     monkeypatch.setattr(deployment.time, "sleep", lambda seconds: sleeps.append(seconds))
     with pytest.raises(VerificationError, match="receipt missing"):
         deployment.verify(CONFIG, DIGEST, SUBSCRIPTION, reviewer_digest=REVIEWER_DIGEST)
     assert len(queries) == 6 and sleeps == [20] * 5 and len(http_calls) == 1
+    assert len(health_calls) == 1
+    base = deployment.monitor_query(
+        CONFIG.names["app"], CONFIG.names["app"] + "--synthetic", http_calls[0][1])
+    assert "//" not in base and "\n" not in base
+    polled = [args[args.index("--analytics-query") + 1] for args in queries]
+    assert polled == [f"{base} // receipt-poll={number}" for number in range(1, 7)]
+
+
+def receipt(successes: int, failures: int) -> list[dict[str, str]]:
+    """Build one synthetic aggregate row in Azure's decimal-string representation."""
+    return [{"successes": str(successes), "failures": str(failures)}]
+
+
+class CachingMonitor:
+    """Deterministic double of the Monitor CLI process behind the real ``az_read``.
+
+    A reply is reused for byte-identical query text for ``TTL`` seconds of fake
+    time, modelling the service response cache. Only the CLI process, clock and
+    non-Monitor stages are replaced; argv construction, reply parsing, the retry
+    loop and the receipt gate are the implementation's own.
+    """
+
+    TTL = 120.0
+    CALL_SECONDS = 1.5
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch,
+                 backend: Callable[[float], list]) -> None:
+        """Install the double; ``backend`` supplies fresh rows for a fake time."""
+        self.backend = backend
+        self.clock = 0.0
+        self.cache: dict[str, tuple[float, list]] = {}
+        self.argv: list[list[str]] = []
+        self.sleeps: list[float] = []
+        self.http_calls: list[tuple] = []
+        self.health_calls: list[str] = []
+        self.collections: list[str] = []
+        monkeypatch.setattr(deployment, "collect", self.collect)
+        monkeypatch.setattr(deployment, "https_checks", lambda *a: self.http_calls.append(a))
+        monkeypatch.setattr(deployment, "reviewer_health_check", self.health_calls.append)
+        monkeypatch.setattr(deployment.time, "sleep", self.sleep)
+        monkeypatch.setattr(deployment.shutil, "which", lambda name: "az")
+        monkeypatch.setattr(deployment.subprocess, "run", self.run)
+
+    def collect(self, *args: object, **kwargs: object) -> dict:
+        """Return synthetic observations while recording the verification phase."""
+        self.collections.append(str(kwargs.get("phase", "initial-collection")))
+        return observed()
+
+    def sleep(self, seconds: float) -> None:
+        """Advance fake time instead of waiting."""
+        self.sleeps.append(seconds)
+        self.clock += seconds
+
+    def run(self, argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        """Answer one Monitor CLI call, reusing the cached reply for identical text."""
+        self.argv.append(argv)
+        text = argv[argv.index("--analytics-query") + 1]
+        stored = self.cache.get(text)
+        if stored is None or self.clock - stored[0] >= self.TTL:
+            stored = self.cache[text] = (self.clock, self.backend(self.clock))
+        self.clock += self.CALL_SECONDS
+        return subprocess.CompletedProcess(argv, 0, json.dumps(stored[1]), "")
+
+    def texts(self) -> list[str]:
+        """Return the query text of every Monitor call in order."""
+        return [argv[argv.index("--analytics-query") + 1] for argv in self.argv]
+
+
+def test_caching_monitor_double_reuses_identical_text_only(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Guard the double itself: without a stale reply the recovery tests would be vacuous."""
+    double = CachingMonitor(monkeypatch,
+                            lambda now: receipt(2, 1) if now >= 5 else receipt(0, 0))
+
+    def ask(text: str) -> object:
+        return deployment.az_read(
+            ("monitor", "log-analytics", "query"), "--analytics-query", text,
+            subscription=SUBSCRIPTION, label="monitor-log-analytics", phase="monitor-receipt")
+
+    assert ask("synthetic") == receipt(0, 0)
+    double.clock = 30.0
+    assert ask("synthetic") == receipt(0, 0)
+    assert ask("synthetic // distinct") == receipt(2, 1)
+    double.clock = CachingMonitor.TTL + 1
+    assert ask("synthetic") == receipt(2, 1)
+
+
+@pytest.mark.parametrize(("available_after", "polls"), [(5, 2), (45, 4), (105, 6)])
+def test_monitor_receipt_recovers_after_an_early_empty_reply(
+        available_after: int, polls: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Telemetry arriving after the first poll is seen within the unchanged retry budget.
+
+    Success stops polling at once, adds no application request, and every poll
+    keeps the exact allowlisted argv, window and subscription binding.
+    """
+    double = CachingMonitor(
+        monkeypatch,
+        lambda now: receipt(2, 1) if now >= available_after else receipt(0, 0))
+    evidence = deployment.verify(CONFIG, DIGEST, SUBSCRIPTION, reviewer_digest=REVIEWER_DIGEST)
+    assert evidence["checks"]["azure_monitor_receipt"] == "passed"
+    assert len(double.argv) == polls and double.sleeps == [20] * (polls - 1)
+    assert len(double.http_calls) == 1 and len(double.health_calls) == 1
+    assert double.collections == ["initial-collection", "final-drift-check"]
+    base = deployment.monitor_query(
+        CONFIG.names["app"], CONFIG.names["app"] + "--synthetic", double.http_calls[0][1])
+    for number, argv in enumerate(double.argv, start=1):
+        assert argv == [
+            "az", "monitor", "log-analytics", "query", "--workspace", "synthetic-workspace",
+            "--analytics-query", f"{base} // receipt-poll={number}", "--timespan", "PT10M",
+            "--subscription", SUBSCRIPTION, "--only-show-errors", "--output", "json"]
+
+
+@pytest.mark.parametrize(
+    ("replies", "accepted_at"),
+    [
+        ([receipt(2, 1)], 1),
+        ([[], receipt(1, 1), receipt(2, 0), receipt(2, 1)], 4),
+        ([receipt(1, 1)] * 3 + [receipt(2, 0)] * 3, None),
+        ([receipt(2, 1) * 2] * 6, None),
+    ],
+)
+def test_monitor_receipt_requires_both_thresholds_before_acceptance(
+        replies: list, accepted_at: int | None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fresh sub-threshold or multi-row replies never pass; exhaustion fails closed."""
+    remaining = iter(replies)
+    double = CachingMonitor(monkeypatch, lambda now: next(remaining))
+    if accepted_at is None:
+        monkeypatch.setattr(deployment, "cloud_evidence", lambda *a: pytest.fail("false success"))
+        with pytest.raises(VerificationError, match="receipt missing"):
+            deployment.verify(CONFIG, DIGEST, SUBSCRIPTION, reviewer_digest=REVIEWER_DIGEST)
+        assert len(double.argv) == 6 and double.sleeps == [20] * 5
+        assert double.collections == ["initial-collection"]
+    else:
+        deployment.verify(CONFIG, DIGEST, SUBSCRIPTION, reviewer_digest=REVIEWER_DIGEST)
+        assert len(double.argv) == accepted_at
+        assert double.sleeps == [20] * (accepted_at - 1)
+    assert len(double.http_calls) == 1 and len(double.health_calls) == 1
+
+
+def test_monitor_poll_texts_never_repeat_across_verifications(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Attempt numbers repeat between runs, but the per-run digest keeps text distinct."""
+    double = CachingMonitor(monkeypatch, lambda now: receipt(0, 0))
+    for _ in range(2):
+        with pytest.raises(VerificationError, match="receipt missing"):
+            deployment.verify(CONFIG, DIGEST, SUBSCRIPTION, reviewer_digest=REVIEWER_DIGEST)
+    assert len(double.texts()) == len(set(double.texts())) == 12
 
 
 @pytest.mark.parametrize("bad", ["redirect", "schema", "determinism", "rejection", "large"])
