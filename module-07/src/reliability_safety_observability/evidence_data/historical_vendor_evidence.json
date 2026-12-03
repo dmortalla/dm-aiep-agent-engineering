@@ -1,0 +1,107 @@
+{
+  "schema": "module7.historical_vendor_evidence.v1",
+  "records": [
+    {
+      "vendor": "langfuse",
+      "display_name": "Langfuse",
+      "integration_purpose": "Operational tracing: one redacted workflow trace is exported through the owned adapter and its observations are read back from the vendor before success is claimed.",
+      "status": "accepted",
+      "execution_step": "294",
+      "acceptance_step": "294",
+      "execution_date_utc": "2026-11-30",
+      "outcome": "confirmed",
+      "runner_verdict": "confirmed",
+      "evidence_class": "live_vendor",
+      "classification_basis": "directly_recorded",
+      "export_subset": null,
+      "counts": [
+        {"label": "Observations read back", "expected": 2, "confirmed": 2}
+      ],
+      "close_state": "closed",
+      "request_accounting": {
+        "authorized_request_cap": 7,
+        "requests_charged": null,
+        "requests_refused": null,
+        "note": "The execution record captured the authorized cap only; the actual HTTP attempt count was not exposed and is not inferred."
+      },
+      "nominal_reservation": null,
+      "source_evidence": [
+        {"step": "294", "sha256": "43246c4ca49b07d8d2625a06e3156ff64b56042f9c6cc8f0c1f14b848df244d4"}
+      ],
+      "limitations": [
+        "The live_vendor classification was printed directly by the Step 294 execution record.",
+        "No vendor request count or billing amount was captured, so none is shown.",
+        "This is a historical record; viewing it makes no Langfuse request and acceptance is frozen."
+      ]
+    },
+    {
+      "vendor": "langsmith",
+      "display_name": "LangSmith",
+      "integration_purpose": "Evaluation and regression evidence: the deterministic benchmark is exported as a dataset and experiment with feedback, then read back from the vendor before success is claimed.",
+      "status": "accepted",
+      "execution_step": "298",
+      "acceptance_step": "299",
+      "execution_date_utc": "2026-11-30",
+      "outcome": "confirmed",
+      "runner_verdict": "not_confirmed",
+      "evidence_class": "live_vendor",
+      "classification_basis": "derived_from_recorded_execution",
+      "export_subset": "full",
+      "counts": [
+        {"label": "Examples read back", "expected": 12, "confirmed": 12},
+        {"label": "Feedback records read back", "expected": 55, "confirmed": 55}
+      ],
+      "close_state": "closed",
+      "request_accounting": {
+        "authorized_request_cap": 120,
+        "requests_charged": 77,
+        "requests_refused": 0,
+        "note": "Requests charged against the application-owned request budget for the single authorized execution."
+      },
+      "nominal_reservation": {
+        "per_request_usd": "0.001",
+        "reserved_usd": "0.07700000000000005",
+        "ceiling_usd": "0.12",
+        "basis": "configured_reservation",
+        "vendor_billing_evidence": false
+      },
+      "source_evidence": [
+        {"step": "298", "sha256": "b7dad7851b653953e79e3988c0e2224b59095ea019329453a804f88b4a621c9f"},
+        {"step": "299", "sha256": "58ddef8c5b4e006de48ae5e904bb9f440904817a1a2b72d4e242744ae793ba77"}
+      ],
+      "limitations": [
+        "The Step 298 runner verdict was NOT_CONFIRMED because its extractor rejected the evidence-class value (a StrEnum exact-type mismatch); that verdict is preserved unmodified.",
+        "Formal acceptance came later, in the Step 299 evidence reconciliation.",
+        "The live_vendor classification is derived from the recorded execution and source-proven implementation invariants; it was not directly captured by Step 298.",
+        "The nominal reservation is application budget accounting and reconciles within 1e-9 USD; it is not proof of actual vendor billing.",
+        "The precise historical cause of the recorded exact-equality accounting side check returning False was not independently established.",
+        "The precise vendor-side root cause of the earlier rejected attempts remains not established.",
+        "This is a historical record; viewing it makes no LangSmith request and no further invocation is authorized."
+      ]
+    },
+    {
+      "vendor": "helicone",
+      "display_name": "Helicone",
+      "integration_purpose": "Model-gateway evidence: bounded model traffic routed through the gateway with request read-back.",
+      "status": "deferred",
+      "execution_step": null,
+      "acceptance_step": null,
+      "execution_date_utc": null,
+      "outcome": "not_executed",
+      "runner_verdict": null,
+      "evidence_class": null,
+      "classification_basis": "not_applicable",
+      "export_subset": null,
+      "counts": [],
+      "close_state": null,
+      "request_accounting": null,
+      "nominal_reservation": null,
+      "source_evidence": [],
+      "limitations": [
+        "Live acceptance is deferred by human approval because of external vendor availability.",
+        "The gateway adapter implementation and its mocked provider-contract tests are preserved.",
+        "No live Helicone evidence is claimed and no Helicone request is authorized."
+      ]
+    }
+  ]
+}

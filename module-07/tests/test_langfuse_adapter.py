@@ -1115,15 +1115,39 @@ def test_langfuse_and_opentelemetry_are_confined_to_the_adapter() -> None:
     assert {name for name, roots in importers.items() if "langfuse" in roots} == {
         "langfuse_adapter.py"}
     assert {name for name, roots in importers.items() if "opentelemetry" in roots} == set()
-    assert {name for name, roots in importers.items() if ".langfuse_adapter" in roots} == set()
+    # Human-approved Story 7/Story 8 reconciliation (Option A extension): the
+    # accepted Story 8 contract authorizes failure_lab.py — and only
+    # failure_lab.py — to exercise the accepted Langfuse adapter's PUBLIC
+    # deterministic/offline/fake/seam surfaces. No other module gains
+    # langfuse_adapter access and no adapter behavior below changes.
+    assert {name for name, roots in importers.items() if ".langfuse_adapter" in roots} == {
+        "failure_lab.py"}
     forbidden = {"aiohttp", "requests", "urllib3", "langsmith", "helicone",
                  "guardrails", "openai", "anthropic"}
     assert importers["langfuse_adapter.py"].isdisjoint(forbidden)
+    # Human-approved Chunk 1B reconciliation: the separately authorized
+    # BYOK live slice owns an independent OpenAI transport, so
+    # byok_evaluation.py — and only byok_evaluation.py — may import httpx
+    # alongside the Langfuse adapter.  The two transport ownership
+    # boundaries remain independent, no other vendor root is affected,
+    # and this equality form still refuses any additional httpx importer.
     assert {name for name, roots in importers.items() if "httpx" in roots} == {
-        "langfuse_adapter.py"}
+        "langfuse_adapter.py", "byok_evaluation.py"}
     assert importers["langfuse_config.py"].isdisjoint(forbidden | {"langfuse", "httpx"})
     package_init = (SOURCE_ROOT / "__init__.py").read_text(encoding="utf-8")
     assert "langfuse" not in package_init
+
+
+def test_httpx_ownership_is_exactly_the_two_authorized_transports() -> None:
+    """Only the Langfuse adapter and the BYOK transport may import httpx."""
+    importers = {path.name: imported_roots(path) for path in SOURCE_ROOT.rglob("*.py")}
+    permitted = {"langfuse_adapter.py", "byok_evaluation.py"}
+    observed = {name for name, roots in importers.items() if "httpx" in roots}
+    assert observed == permitted
+    # Any further httpx importer exceeds the permitted set and is refused.
+    rogue = {**importers, "rogue_httpx_user.py": {"httpx"}}
+    assert {name for name, roots in rogue.items() if "httpx" in roots} - permitted == {
+        "rogue_httpx_user.py"}
 
 
 def test_story_one_exception_is_exactly_one_file_and_one_root() -> None:
@@ -1489,9 +1513,19 @@ def test_substituted_official_api_object_cannot_become_live(monkeypatch, no_exte
     assert no_external_network == []
 
 
-@pytest.mark.parametrize("reply", [{"partialSuccess": {"rejectedSpans": "1"}},
-                                  {"unexpected": "success"}])
-def test_public_api_partial_or_unrecognized_success_is_not_success(reply) -> None:
+@pytest.mark.parametrize(("reply", "accepted"), (
+    # A genuine OTLP partial rejection still fails the flush.
+    ({"partialSuccess": {"rejectedSpans": "1"}}, False),
+    # The Langfuse v4 server returns a successful ingestion's 200 body as
+    # the ingestion-job receipt envelope published by its OTLP handler
+    # (verified from the vendor's server sources, v4.22.0 through main);
+    # the vendor's own response model tolerates the extra fields, so this
+    # is a success representation, not an unrecognized failure.
+    ({"job": {"id": "otel-ingestion-job", "name": "OtelIngestionJob"}}, True),
+))
+def test_public_api_partial_rejection_fails_and_vendor_envelope_succeeds(
+    reply, accepted,
+) -> None:
     calls = []
 
     def respond(request):
@@ -1501,7 +1535,8 @@ def test_public_api_partial_or_unrecognized_success_is_not_success(reply) -> Non
     transport = LangfuseSdkTransport(sdk_settings(), http_transport=httpx.MockTransport(respond))
     sink = LangfuseSink(transport)
     run(emit_all(sink, observation()))
-    assert run(sink.flush()).state is LifecycleState.FLUSH_FAILED
+    expected = LifecycleState.FLUSHED if accepted else LifecycleState.FLUSH_FAILED
+    assert run(sink.flush()).state is expected
     assert len(calls) == 1
     run(sink.close())
     assert transport._http.is_closed

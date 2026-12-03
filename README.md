@@ -87,6 +87,51 @@ See [Module 6.5](module-06-5/docs/RELEASE_READINESS.md) and [Traceability](modul
 
 ---
 
+## Module 7 - Reliability, Safety and Observability
+
+Module 7 implements an application-controlled reliability, safety, observability and evaluation system with a guided Streamlit reviewer console. Application code owns authorization, safety, retries, budgets, idempotency and evidence classification. Langfuse, LangSmith, Helicone and Guardrails AI sit behind application-owned adapters, and none of them can grant application authority.
+
+**Reviewer app:** https://dm-aiep-agent-engineering-module-07.streamlit.app — hosted deployment of the current release has not yet been verified, so the hosted app may not reflect the code described here. Run locally from `module-07`:
+
+```text
+cd module-07
+uv run streamlit run streamlit_app.py
+```
+
+### Implemented capabilities
+
+- Application-owned authorization and safety boundaries, including local Guardrails AI validation, untrusted-content separation, heuristic prompt-injection inspection and rejection of forged authority.
+- Bounded reliability controls for retries, timeouts, fallback, execution budgets and idempotency within in-process boundaries.
+- Minimized, normalized telemetry with correlation identifiers.
+- Deterministic evaluation, benchmarking, regression comparison and a human-review-only improvement cycle.
+- A fixed S01-S20 simulated failure-recovery laboratory.
+- Langfuse, LangSmith and Helicone adapters with explicit evidence classes.
+- Deterministic no-key reviewer mode (the default) and an opt-in bounded BYOK check that uses only the visitor's own OpenAI key, with no operator-funded fallback.
+- A read-only view of accepted historical vendor evidence from a bundled, digest-pinned asset. Operator-funded vendor verification is refused for browser sessions.
+
+### Testing and evidence posture
+
+The accepted engineering candidate passed Ruff, 939 offline tests (three opt-in live cases deselected) and compileall. Deterministic fixtures, simulated failures and mocked provider contracts remain local evidence and are never promoted to live evidence.
+
+Live vendor evidence is **historical**; viewing it makes no vendor or model request.
+
+| Vendor | Live acceptance | Basis |
+| --- | --- | --- |
+| Langfuse | Accepted (Step 294) | `live_vendor`, directly recorded |
+| LangSmith | Executed at Step 298 (runner verdict `NOT_CONFIRMED`), formally accepted at Step 299 | `live_vendor`, derived from the recorded execution |
+| Helicone | Deferred by human approval because of external vendor availability | None; adapter and contract tests only |
+
+### Boundaries and exact status
+
+- **Module status: In Progress.** Hosted deployment verification, personal hosted verification, the comprehensive dependency vulnerability review and formal closeout remain outstanding.
+- No visitor authentication or cross-session rate limiting; prompt-injection detection is heuristic.
+- Intermittent Story 8 S19/S20 lifecycle behavior remains a recorded qualification.
+- Local results are not production availability, latency, security or cost certification.
+
+See [Module 7](module-07/README.md), [architecture](module-07/docs/ARCHITECTURE.md), [traceability](module-07/docs/TRACEABILITY.md), [deployment runbook](module-07/docs/DEPLOYMENT.md) and [project status](module-07/docs/PROJECT_STATUS.md) for exact implementation evidence and residual boundaries.
+
+---
+
 ## Module 9 - Multimodal & Voice AI Systems
 
 Module 9 implements a production-grade reviewer-facing multimodal and voice AI platform spanning vision, documents, audio, cross-modal reasoning, voice orchestration, and genuine WebSocket streaming. Authoritative application logic remains outside the Streamlit presentation layer.

@@ -122,4 +122,52 @@ At approval:
 
 This approval freezes the requirements baseline.
 
+## Option 1 amendment reconciliation
+
+The human-approved [ADR-007-013](adr/ADR-007-013-immutable-evidence-records.md)
+and [architecture amendment](ARCHITECTURE.md#human-approved-option-1-amendment--immutable-evidence)
+establish the following authority. All rows have lifecycle state: architecture
+authority established; implementation repair pending; independent implementation
+acceptance pending. Evidence below is REQUIRED FUTURE evidence, not accepted
+evidence from the rejected candidate. Tests refer to the exact 20 conceptual
+tests in the [Story 10 Revision 6 contract](stories/STORY-10-integrated-verification-release-readiness.md).
+
+| Requirement | Applicable ADRs | Story | Conceptual tests | Required evidence |
+| --- | --- | --- | --- | --- |
+| REQ-EVD-001 | ADR-007-007, ADR-007-009, ADR-007-013 | 10 | 1, 7, 8, 10 | Producer-seam and fabricated-source rejection records |
+| REQ-EVD-002 | ADR-007-006, ADR-007-013 | 10 | 1, 14 | Pre-recording minimization and all-output canary results |
+| REQ-EVD-003 | ADR-007-009, ADR-007-013 | 10 | 1, 17 | Immutable envelope, trusted references, collision/rebinding probes |
+| REQ-EVD-004 | ADR-007-007, ADR-007-009, ADR-007-013 | 10 | 1, 7, 17 | Reload/rederivation and corruption/staleness rejection results |
+| REQ-EVD-005 | ADR-007-008, ADR-007-013 | 10 | 11, 12, 20 | Three-lane ledger and anti-promotion/open-live results |
+| REQ-EVD-006 | ADR-007-008, ADR-007-013 | 10 | 17, 18 | Actual post-sequence gate record and synthetic repair attacks |
+| REQ-EVD-007 | ADR-007-009, ADR-007-011, ADR-007-013 | 10 | 1, 13, 17, 18 | Atomicity/path/concurrency/retention and zero-network results |
+
+These rows supplement REQ-OBJ-001, REQ-CLOSE-001..005, REQ-DOD-001..010
+and REQ-QG-001..006 routing to Story 10. ADR-007-013 applies to their evidence
+record/load and gate obligations alongside their existing applicable ADRs.
+The reconciler MUST read frozen requirements, ADRs, story ownership and actual
+test/evidence references independently; arbitrary rows cannot define truth.
+Tests 2–3 require fabricated relationship/lab support rejection. Test 10 requires
+policy outcome evidence from the accepted producer, including refusal paths.
+
 It does not freeze architecture. Architecture remains subject to research, design, ADRs, validation, and subsequent human approval.
+
+## Step 300 hosted evidence and deployment reconciliation
+
+Lifecycle for every row: implemented and locally verified in Step 300;
+independent review pending; not published or deployed. Additive engineering
+controls are mapped to existing requirement identifiers; no requirement was
+added or reinterpreted. Decision record:
+[ADR-007-014](adr/ADR-007-014-hosted-evidence-operator-funded-boundary.md).
+
+| Requirement | Step 300 implementation | Verification (offline) | Evidence class shown |
+| --- | --- | --- | --- |
+| REQ-TOOL-002 | Historical Langfuse record: accepted Step 294, 2/2 observations, closed, directly recorded | `tests/test_historical_evidence.py` (record, projection, console) | historical `live_vendor` |
+| REQ-TOOL-001 | Historical LangSmith record: Step 298 runner verdict `not_confirmed` preserved, accepted Step 299, 12/12 and 55/55, 77/0/120, nominal reservation not billing, derived basis | `tests/test_historical_evidence.py` | historical `live_vendor` (derived) |
+| REQ-TOOL-003 | Helicone deferral record with no evidence class, counts or accounting | `tests/test_historical_evidence.py` | none (deferred) |
+| REQ-SRC-003, REQ-DOD-004 | Fixture, mock, simulation and model classes cannot be promoted into historical vendor evidence; pinned canonical digest | parametrized promotion and digest tests | — |
+| REQ-SEC-002, REQ-SEC-008 | Browser sessions reject trusted composition and cannot obtain or claim operator-funded grants. Direct dispatch requires a boundary-owned grant that can be claimed once. | anonymous-session and direct dispatch tests in `tests/test_historical_evidence.py`; ledger tests in `tests/test_story9_console.py` | — |
+| REQ-SEC-006 | Public projection allowlist; text refusal for paths, URLs, e-mail, credentials, vendor identifiers | sensitive-text and projection tests | — |
+| REQ-COST-001, REQ-COST-003, REQ-COST-004 | No request on startup, navigation or rerun; no operator-funded BYOK fallback; live suites opt-in | subprocess startup test with full live configuration; BYOK fallback test | — |
+| REQ-UI-001, REQ-UI-002, REQ-UI-004 | Provider evidence tab: four-part guidance, historical records, operator-boundary explanation | console rendering tests; `tests/test_story9_console.py` guidance tests | — |
+| REQ-DEL-001 | Deployment readiness: entrypoint bootstrap, cwd-independent asset loading, locked dependencies beside the entrypoint, runbook and rollback | deployment tests; [DEPLOYMENT.md](DEPLOYMENT.md) | — |

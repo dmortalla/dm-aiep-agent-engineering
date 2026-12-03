@@ -105,6 +105,43 @@ def test_evidence_class_is_none_without_a_live_branch_call() -> None:
     )
     assert result.evidence_class is None
     assert result.outcome == RefusalSource.READBACK_MISMATCH
+    # Bounded sanitized diagnostics default to unavailable, never fabricated.
+    assert result.http_status_class is None
+    assert result.failed_operation is None
+
+
+def test_failure_reconstruction_retains_bounded_diagnostics() -> None:
+    """Failure-path reconstruction keeps status/operation and accounting."""
+    from uuid import uuid4
+
+    from reliability_safety_observability.langsmith_adapter import (
+        _reconciled_result,
+    )
+
+    result = LiveVerificationResult(
+        outcome="export_failed",
+        evidence_class=None,
+        run_id=uuid4(),
+        report_digest="0" * 64,
+        exported_subset=None,
+        expected_examples=12,
+        confirmed_examples=0,
+        expected_feedback=55,
+        confirmed_feedback=0,
+        close_state="unresolved",
+        evidence={"request_accounting": {"requests_sent": 5}},
+        failure_stage="submit",
+        failure_category="vendor_response_rejected",
+        http_status_class="http_409_conflict",
+        failed_operation="examples_create",
+    )
+    reconciled = _reconciled_result(result, "closed")
+    assert reconciled.failure_stage == "submit"
+    assert reconciled.failure_category == "vendor_response_rejected"
+    assert reconciled.http_status_class == "http_409_conflict"
+    assert reconciled.failed_operation == "examples_create"
+    assert reconciled.evidence == {"request_accounting": {"requests_sent": 5}}
+    assert reconciled.evidence_class is None
 
 
 def test_transport_is_the_only_application_execution_lane() -> None:

@@ -6,9 +6,11 @@ Data path: deterministic run result -> application-owned ``LangSmithExportPlan``
 returns is untrusted and discarded except the bounded identifier/score
 comparison in the opt-in live verification branch.
 
-This is the only Module 7 file that imports the ``langsmith`` SDK (lazily)
-and ``requests``. The SDK client runs on an adapter-owned zero-retry,
-origin-checking ``requests`` session; retries are exactly zero at the adapter,
+This is the only Module 7 file that imports the ``langsmith`` SDK (lazily).
+``requests`` is imported here and in the Story 7 Helicone adapter (the
+accepted Story 7 contract's narrow exception; documentation-only correction).
+The SDK client runs on an adapter-owned zero-retry, origin-checking
+``requests`` session; retries are exactly zero at the adapter,
 session and SDK call levels. Response bodies are read with a fixed 1 MiB
 ceiling. OpenTelemetry providers, prompt caching and batch tracing threads are
 never created. Vendor output is never authoritative for any application
@@ -18,12 +20,14 @@ inside the owned live branch is the only path to ``live_vendor``.
 
 import asyncio
 import contextlib
+import json
 import logging
 import re
 import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Final
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -44,6 +48,9 @@ LANGSMITH_NAMESPACE: Final = UUID("7cc2a8e6-6d2c-5eb1-884f-c309ac2ca5c5")
 MAX_RESPONSE_BODY_BYTES: Final = 1_048_576
 _RESERVED_TEST_ORIGIN_HOST: Final = "198.51.100.1"
 _MONOTONIC_CLOCK: Final = time.monotonic
+# Seam-produced canned content for the reserved test origin: a 200 body, or
+# an exact (validated HTTP status, body) tuple for status-coded fixtures.
+_SeamContent = bytes | tuple[int, bytes | None] | None
 
 
 
@@ -171,6 +178,7 @@ class RefusalSource:
     ENDPOINT = "endpoint_refused"
     DEADLINE = "live_deadline_exhausted"
     REPEAT_EXPORT = "run_already_exported"
+    EXISTING_RECORD_CONFLICT = "existing_record_conflict"
 
 
 class LangSmithExportError(ModuleSevenError):
@@ -186,6 +194,339 @@ class LangSmithExportError(ModuleSevenError):
         self.reason = reason
 
 
+# Sanitized live-failure diagnostics: fixed allowlisted stage and category
+# identifiers only. Classification is derived from exception identity (type
+# name), application-owned refusal reasons and bounded lifecycle state alone;
+# an exception's message, representation, headers and any other captured
+# payload are never read or rendered. The single bounded exception is the
+# documented 400/422 validation classifier below: a bounded structured
+# inspection of a rejected response body at the owned HTTP boundary that
+# emits only fixed allowlisted tokens and never any vendor-derived string.
+_FAILURE_STAGES: Final = frozenset({"budget_planning", "submit", "readback", "deadline"})
+_FAILURE_CATEGORIES: Final = frozenset({
+    "adapter_closed", "existing_dataset_mismatch", "existing_record_conflict",
+    "budget_refused", "feedback_readback_mismatch", "response_too_large",
+    "malformed_export_plan", "redirect_refused", "endpoint_refused",
+    "repeat_export", "transport_rejected", "vendor_authentication_rejected",
+    "vendor_response_rejected", "transport_connectivity", "timeout",
+    "lifecycle_busy", "readback_not_found", "unknown",
+    # Fixed run-ingestion validation classifications (bounded structured
+    # inspection of a 400/422 response body at the owned boundary; see the
+    # validation classifier below for the matching rules and bounds).
+    "validation_dotted_order", "validation_trace_identity",
+    "validation_run_identity", "validation_parent_reference",
+    "validation_session_project", "validation_reference_example",
+    "validation_run_type", "validation_run_timestamp",
+    "validation_missing_field", "validation_other_documented_field",
+    "validation_structured_shape", "validation_message_unmatched",
+    "validation_unstructured",
+})
+_REFUSAL_CATEGORIES: Final[dict[str, str]] = {
+    RefusalSource.CLOSED: "adapter_closed",
+    RefusalSource.TRANSPORT: "transport_rejected",
+    RefusalSource.DATASET_MISMATCH: "existing_dataset_mismatch",
+    RefusalSource.BUDGET: "budget_refused",
+    RefusalSource.READBACK_MISMATCH: "feedback_readback_mismatch",
+    RefusalSource.OVERSIZED_RESPONSE: "response_too_large",
+    RefusalSource.MALFORMED_PLAN: "malformed_export_plan",
+    RefusalSource.REDIRECT: "redirect_refused",
+    RefusalSource.ENDPOINT: "endpoint_refused",
+    RefusalSource.DEADLINE: "timeout",
+    RefusalSource.REPEAT_EXPORT: "repeat_export",
+    RefusalSource.EXISTING_RECORD_CONFLICT: "existing_record_conflict",
+}
+
+
+def _bounded_category(value: object) -> str:
+    """Return ``value`` only when it is an allowlisted category, else unknown."""
+    return value if type(value) is str and value in _FAILURE_CATEGORIES else "unknown"
+
+
+def _failure_category_of(exc: BaseException) -> str:
+    """Classify one failure by exception identity only; never render content.
+
+    The classification inspects the exception's type name alone, so vendor
+    error bodies, header values and exception messages cannot leak into a
+    diagnostic value. Unclassifiable failures remain honestly ``unknown``.
+    """
+    name = type(exc).__name__
+    if "Auth" in name:
+        return "vendor_authentication_rejected"
+    if "Timeout" in name:
+        return "timeout"
+    if "Connection" in name:
+        return "transport_connectivity"
+    if name in {
+        "LangSmithAPIError", "LangSmithRateLimitError", "LangSmithNotFoundError",
+        "LangSmithConflictError", "LangSmithUserError",
+    }:
+        return "vendor_response_rejected"
+    return "unknown"
+
+
+# Bounded sanitized HTTP status classes and application-owned operation
+# identifiers for live-failure diagnostics. A status class is derived only
+# from a validated integer status code observed at the application-owned HTTP
+# boundary (never from exception message text, headers or body content), and
+# an operation identifier is assigned only where the application itself
+# established which native operation failed. Unknown or unavailable values
+# stay honestly ``None``.
+_HTTP_STATUS_CLASS_BY_CODE: Final[dict[int, str]] = {
+    400: "http_400_bad_request",
+    401: "http_401_unauthorized",
+    403: "http_403_forbidden",
+    404: "http_404_not_found",
+    405: "http_405_method_not_allowed",
+    408: "http_408_request_timeout",
+    409: "http_409_conflict",
+    429: "http_429_rate_limited",
+}
+_HTTP_STATUS_CLASSES: Final = frozenset({
+    "http_1xx_informational", "http_2xx_success", "http_3xx_redirect",
+    "http_400_bad_request", "http_401_unauthorized", "http_403_forbidden",
+    "http_404_not_found", "http_405_method_not_allowed",
+    "http_408_request_timeout", "http_409_conflict", "http_429_rate_limited",
+    "http_4xx_client_error", "http_5xx_server_error",
+})
+_OPERATIONS: Final = frozenset({
+    "dataset_lookup", "dataset_read", "dataset_create", "examples_list",
+    "examples_create", "project_create", "project_lookup", "run_create",
+    "run_lookup", "feedback_create", "feedback_reconcile",
+    "readback_dataset_read", "readback_examples_list", "readback_feedback_list",
+})
+# Refusals decided by application policy on already-read state carry no
+# failed-operation attribution: no native request failed to produce them.
+_POLICY_REFUSALS: Final = frozenset({
+    RefusalSource.DATASET_MISMATCH, RefusalSource.MALFORMED_PLAN,
+})
+
+
+def _http_status_class_of(value: object) -> str | None:
+    """Return the bounded status class of one validated HTTP status code.
+
+    Args:
+        value: A candidate status code; only an exact ``int`` in the range
+            100-599 is a validated status. ``None`` (no observed response)
+            stays ``None``; anything else is unavailable and never invented.
+
+    Returns:
+        The fixed allowlisted status class identifier, or ``None``.
+    """
+    if type(value) is not int or not 100 <= value <= 599:
+        return None
+    specific = _HTTP_STATUS_CLASS_BY_CODE.get(value)
+    if specific is not None:
+        return specific
+    if value < 200:
+        return "http_1xx_informational"
+    if value < 300:
+        return "http_2xx_success"
+    if value < 400:
+        return "http_3xx_redirect"
+    if value < 500:
+        return "http_4xx_client_error"
+    return "http_5xx_server_error"
+
+
+def _bounded_status_class(value: object) -> str | None:
+    """Return ``value`` only when it is an allowlisted status class."""
+    return value if type(value) is str and value in _HTTP_STATUS_CLASSES else None
+
+
+def _bounded_operation(value: object) -> str | None:
+    """Return ``value`` only when it is an allowlisted operation identifier."""
+    return value if type(value) is str and value in _OPERATIONS else None
+
+
+# Bounded sanitized run-ingestion validation classification. A 400/422
+# rejection body is inspected only through this fixed application-owned
+# classifier: it parses bounded JSON, matches documented field literals from
+# the published LangSmith run schema and documented error shapes, and emits
+# only the fixed allowlisted tokens below. Vendor message text, field names
+# and identifiers are never rendered; unmatched, malformed, oversized,
+# unexpected or maliciously nested content fails safe to a fixed
+# classification. This is bounded structured inspection at the owned HTTP
+# boundary, deliberately narrower than reading the SDK's exception
+# representation (whose message embeds the raw vendor body).
+_VALIDATION_STATUS_CODES: Final = frozenset({400, 422})
+_MAX_VALIDATION_SCAN_CHARS: Final = 4096
+_MAX_VALIDATION_ITEMS: Final = 16
+_MAX_VALIDATION_LOC_SEGMENTS: Final = 8
+# Fixed documented field literals (official published run schema and the
+# vendor's documented semantic-validation message fields) mapped to fixed
+# application-owned tokens. Substring matching is bounded and one-directional:
+# vendor content can never introduce an output label.
+_VALIDATION_FIELD_TOKENS: Final[dict[str, str]] = {
+    "dotted_order": "validation_dotted_order",
+    "trace_id": "validation_trace_identity",
+    "run_id": "validation_run_identity",
+    "parent_run_id": "validation_parent_reference",
+    "parent_run": "validation_parent_reference",
+    "session": "validation_session_project",
+    "reference_example_id": "validation_reference_example",
+    "reference_example": "validation_reference_example",
+    "run_type": "validation_run_type",
+    "start_time": "validation_run_timestamp",
+    "end_time": "validation_run_timestamp",
+    "name": "validation_other_documented_field",
+    "inputs": "validation_other_documented_field",
+    "outputs": "validation_other_documented_field",
+    "extra": "validation_other_documented_field",
+    "events": "validation_other_documented_field",
+    "serialized": "validation_other_documented_field",
+    "tags": "validation_other_documented_field",
+    "status": "validation_other_documented_field",
+}
+_VALIDATION_FIELD_PRECEDENCE: Final[tuple[str, ...]] = (
+    # Specific literals precede their substrings (for example "run_id" is a
+    # substring of both "parent_run_id" and "reference_example_id") so the
+    # matched token always names the most specific documented invariant.
+    "dotted_order", "trace_id", "parent_run_id", "parent_run",
+    "reference_example_id", "reference_example", "session", "run_type",
+    "start_time", "end_time", "run_id",
+    "name", "inputs", "outputs", "extra", "events", "serialized", "tags",
+    "status",
+)
+_VALIDATION_CATEGORIES: Final = frozenset({
+    "validation_dotted_order", "validation_trace_identity",
+    "validation_run_identity", "validation_parent_reference",
+    "validation_session_project", "validation_reference_example",
+    "validation_run_type", "validation_run_timestamp",
+    "validation_missing_field", "validation_other_documented_field",
+    "validation_structured_shape", "validation_message_unmatched",
+    "validation_unstructured",
+})
+
+
+def _validation_field_token_of(value: object) -> str | None:
+    """Map one bounded candidate string to one fixed validation token.
+
+    Args:
+        value: Candidate vendor-derived text; scanned only up to the fixed
+            character bound and matched only against the fixed documented
+            field literals in their fixed precedence order.
+
+    Returns:
+        The first matched fixed token, or ``None`` when nothing documented
+        matches (the caller then classifies honestly by shape).
+    """
+    if type(value) is not str or not value:
+        return None
+    scanned = value[:_MAX_VALIDATION_SCAN_CHARS]
+    for literal in _VALIDATION_FIELD_PRECEDENCE:
+        if literal in scanned:
+            return _VALIDATION_FIELD_TOKENS[literal]
+    return None
+
+
+def _validation_category_of_items(items: list) -> str | None:
+    """Classify the documented FastAPI validation-item list shape.
+
+    Args:
+        items: The parsed ``detail`` list of a 422-style structured
+            validation response. Inspection is bounded to the fixed item and
+            location-segment counts; only string location segments are
+            considered and only against the fixed field literals.
+
+    Returns:
+        The matched fixed token, ``validation_missing_field`` for the
+        documented missing-field type with no field match, or ``None`` when
+        the documented shape is present but nothing matches.
+    """
+    segments: set[str] = set()
+    missing = False
+    for item in items[:_MAX_VALIDATION_ITEMS]:
+        if type(item) is not dict:
+            continue
+        loc = item.get("loc")
+        if type(loc) is list:
+            segments.update(
+                segment for segment in loc[:_MAX_VALIDATION_LOC_SEGMENTS]
+                if type(segment) is str
+            )
+        if item.get("type") == "missing":
+            missing = True
+    for literal in _VALIDATION_FIELD_PRECEDENCE:
+        if literal in segments:
+            return _VALIDATION_FIELD_TOKENS[literal]
+    if missing:
+        return "validation_missing_field"
+    return None
+
+
+def _validation_category_of_details_json(text: str) -> str | None:
+    """Classify the documented ``details`` JSON-string payload, bounded.
+
+    Args:
+        text: The documented ``ErrorResponse.details`` value (an optional
+            JSON string). One parse level over a bounded prefix only.
+
+    Returns:
+        The matched fixed token for a documented ``field``/``reason``
+        structure, or ``None`` when it does not parse or match.
+    """
+    try:
+        inner = json.loads(text[:_MAX_VALIDATION_SCAN_CHARS])
+    except (ValueError, RecursionError):
+        return None
+    if type(inner) is not dict:
+        return None
+    token = _validation_field_token_of(inner.get("field"))
+    if token is not None:
+        return token
+    if inner.get("reason") == "required":
+        return "validation_missing_field"
+    return None
+
+
+def _validation_category_of_body(body: bytes | bytearray | None) -> str:
+    """Classify one 400/422 response body into one fixed validation token.
+
+    The body is untrusted data: it is parsed with bounded work and inspected
+    only through fixed documented-shape matching. Every input path — empty,
+    oversized, malformed JSON, non-object JSON, unexpected structure,
+    unmatched content, deep nesting — returns a fixed allowlisted token and
+    never a vendor-derived string.
+
+    Args:
+        body: The bounded response body of the rejected request.
+
+    Returns:
+        One fixed ``validation_*`` token from ``_FAILURE_CATEGORIES``.
+    """
+    if not body or len(body) > MAX_RESPONSE_BODY_BYTES:
+        return "validation_unstructured"
+    try:
+        parsed = json.loads(body)
+    except (ValueError, RecursionError):
+        return "validation_unstructured"
+    if type(parsed) is not dict:
+        return "validation_unstructured"
+    detail = parsed.get("detail")
+    if type(detail) is list:
+        # Documented FastAPI validation shape (loc/msg/type items).
+        return (_validation_category_of_items(detail)
+                or "validation_structured_shape")
+    scanned = [
+        value for key in ("detail", "error")
+        if type(value := parsed.get(key)) is str and value
+    ]
+    for value in scanned:
+        token = _validation_field_token_of(value)
+        if token is not None:
+            return token
+    details = parsed.get("details")
+    if type(details) is str and details:
+        # Documented ErrorResponse shape: details is an optional JSON string.
+        return (
+            _validation_category_of_details_json(details)
+            or _validation_field_token_of(details)
+            or "validation_message_unmatched"
+        )
+    return ("validation_message_unmatched" if scanned
+            else "validation_unstructured")
+
+
 @dataclass(frozen=True, slots=True)
 class LangSmithExampleFragment:
     """Allowlisted example fragment; contains no raw untrusted text."""
@@ -198,7 +539,13 @@ class LangSmithExampleFragment:
 
 @dataclass(frozen=True, slots=True)
 class LangSmithRunFragment:
-    """Allowlisted run fragment for one scenario's evaluation batch."""
+    """Allowlisted run fragment for one scenario's evaluation batch.
+
+    ``trace_id`` is the exported run's vendor trace identity and equals
+    ``run_id``: a created run is a root run, and the run-create contract
+    requires a root run's trace_id to be its own identifier. The local
+    scenario trace correlation of record travels in the metadata.
+    """
 
     run_id: str
     trace_id: str
@@ -218,6 +565,142 @@ class LangSmithFeedbackFragment:
     key: str
     score: float
     source_info: dict[str, str]
+
+
+def _equivalent_example_metadata(
+    row: object, fragment: LangSmithExampleFragment
+) -> bool:
+    """Return whether one vendor example carries the planned dataset binding.
+
+    The example's ``input_digest`` binds the scenario specification only. The
+    planned metadata additionally binds the committed dataset the scenario
+    belongs to — its canonical digest, version, category and coverage — and
+    that dataset digest is what binds the authored expected facts. An example
+    whose dataset binding does not match is therefore not the same benchmark
+    example even when its identifier and input digest agree, so it is not
+    equivalent.
+    """
+    metadata = getattr(row, "metadata", None)
+    if not isinstance(metadata, dict):
+        return False
+    return all(
+        metadata.get(key) == value for key, value in fragment.metadata.items()
+    )
+
+
+def _reconcile_examples(
+    planned: tuple[LangSmithExampleFragment, ...],
+    existing_rows: list[object],
+) -> tuple[LangSmithExampleFragment, ...]:
+    """Reconcile planned examples against confirmed existing dataset state.
+
+    Identity and equivalence use the accepted deterministic contract: an
+    example's identity is its deterministic plan identifier and its required
+    content identity is the ``input_digest`` entry of its inputs, exactly the
+    comparison the bounded read-back performs. Equivalence additionally
+    requires the planned dataset binding (the canonical dataset digest, the
+    dataset version, the category and the coverage label), because the input
+    digest alone does not bind the authored expected facts that the dataset
+    digest covers. Equivalent existing examples are reused (never
+    re-created), missing examples are returned for the one authorized bulk
+    create, and incompatible existing state (a conflicting digest, a
+    conflicting dataset binding, a malformed row, or an example the plan does
+    not declare) fails closed without overwriting or deleting anything.
+
+    Args:
+        planned: The deterministic plan's example fragments.
+        existing_rows: Examples read from the vendor dataset (untrusted).
+
+    Returns:
+        The planned examples absent from the confirmed existing state.
+
+    Raises:
+        LangSmithExportError: With ``existing_dataset_mismatch`` when the
+            existing state cannot be reconciled under the accepted contract.
+    """
+    digests: dict[str, str] = {}
+    rows_by_id: dict[str, object] = {}
+    for row in existing_rows:
+        row_id = getattr(row, "id", None)
+        inputs = getattr(row, "inputs", None)
+        digest = inputs.get("input_digest") if isinstance(inputs, dict) else None
+        if row_id is None or not isinstance(digest, str):
+            raise LangSmithExportError(RefusalSource.DATASET_MISMATCH)
+        if str(row_id) in digests and digests[str(row_id)] != digest:
+            raise LangSmithExportError(RefusalSource.DATASET_MISMATCH)
+        digests[str(row_id)] = digest
+        rows_by_id.setdefault(str(row_id), row)
+    planned_by_id = {fragment.example_id: fragment for fragment in planned}
+    if any(row_id not in planned_by_id for row_id in digests):
+        raise LangSmithExportError(RefusalSource.DATASET_MISMATCH)
+    missing = []
+    for fragment in planned:
+        digest = digests.get(fragment.example_id)
+        if digest is None:
+            missing.append(fragment)
+        elif digest != fragment.inputs["input_digest"] or not (
+            _equivalent_example_metadata(rows_by_id[fragment.example_id], fragment)
+        ):
+            raise LangSmithExportError(RefusalSource.DATASET_MISMATCH)
+    return tuple(missing)
+
+
+def _equivalent_feedback(row: object, fragment: LangSmithFeedbackFragment) -> bool:
+    """Return whether one vendor feedback row matches the plan fragment.
+
+    The typed comparison is exactly the read-back contract's: run identity,
+    key, score and the local evaluation identifier recorded in the feedback
+    source metadata must all match. Anything else is not equivalent.
+    """
+    source = getattr(row, "feedback_source", None)
+    info = getattr(source, "metadata", None) if source is not None else None
+    if not isinstance(info, dict):
+        return False
+    return (
+        str(getattr(row, "run_id", "")) == fragment.run_id
+        and getattr(row, "key", None) == fragment.key
+        and getattr(row, "score", None) == fragment.score
+        and str(info.get("evaluation_id", "")) == fragment.feedback_id
+    )
+
+
+def _equivalent_run(row: object, fragment: LangSmithRunFragment) -> bool:
+    """Return whether one vendor run matches the plan fragment materially.
+
+    The pinned SDK tolerates a conflict for an already existing deterministic
+    run id, and that tolerance alone establishes nothing: it proves neither
+    that the run exists, nor that it carries the expected identity, nor that
+    its material content is equivalent. This comparison is the confirmation
+    the tolerated conflict requires.
+
+    The vendor may add vendor-managed fields of its own, so equivalence means
+    that every planned material value is present and equal — the deterministic
+    run identity, the run name, the bound trace, the bound example, the
+    allowlisted inputs, the correlation metadata (including the report
+    digest) and the observed-output summary. Any divergence, or a row that
+    cannot be compared at all, is not equivalent.
+    """
+    if str(getattr(row, "id", "")) != fragment.run_id:
+        return False
+    if getattr(row, "name", None) != fragment.name:
+        return False
+    if str(getattr(row, "trace_id", "")) != fragment.trace_id:
+        return False
+    if str(getattr(row, "reference_example_id", "") or "") != fragment.reference_example_id:
+        return False
+    inputs = getattr(row, "inputs", None)
+    if not isinstance(inputs, dict) or inputs != fragment.inputs:
+        return False
+    metadata = getattr(row, "metadata", None)
+    if not isinstance(metadata, dict):
+        return False
+    for key, value in fragment.metadata.items():
+        if metadata.get(key) != value:
+            return False
+    outputs = getattr(row, "outputs", None)
+    if not isinstance(outputs, dict):
+        return False
+    return all(outputs.get(key) == value for key, value in fragment.outputs.items())
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,16 +731,50 @@ class LangSmithExportPlan:
     runs: tuple[LangSmithRunFragment, ...]
     feedback: tuple[LangSmithFeedbackFragment, ...]
 
-    def worst_case_requests(self) -> int:
-        """Return the upper-bound HTTP request count for this plan.
+    def worst_case_requests(self, *, readback_attempts: int = 1) -> int:
+        """Return the planning estimate of the HTTP request count for this plan.
+
+        The estimate is a budget input for the pre-run plan check, not the
+        enforced limit: the configured ledger cap is the enforced limit and
+        refuses every request beyond it before outbound transmission. The
+        estimate covers one export of this plan into a fresh or equally sized
+        dataset. Existing-state reconciliation adds bounded request classes
+        that this estimate deliberately does not count, because their number
+        depends on the unknown vendor state: one examples list page per
+        existing-dataset reconciliation, one bulk create per non-empty
+        missing-example set, one bounded verification read per conflicting
+        project creation, one bounded verification read per tolerated run
+        conflict, and one bounded reconciliation read per feedback conflict.
+        Such vendor-state growth is contained by the hard cap with fail-closed
+        refusal, never by this estimate and never by raising the cap.
+
+        Args:
+            readback_attempts: Configured live read-back attempt limit; every
+                attempt re-issues the whole read-back request sequence.
 
         Returns:
-            Setup, export and readback worst case, counted at the adapter-owned
-            HTTP adapter: dataset existence check, dataset create or read, one
-            example upsert, one project create, one delayed info fetch, one
-            run and one feedback per fragment, plus two readback requests.
+            The fresh-path setup, export and readback estimate, counted at
+            the adapter-owned HTTP adapter: a dataset existence check plus
+            the dataset read or create (2), one SDK tenant probe per
+            dataset-response object (2, the uncached worst case: the SDK
+            caches a resolved tenant id, so a caching vendor needs strictly
+            fewer requests), one SDK server-info probe (1), one bulk example
+            create of the plan's examples (1), one project create (1), one
+            run and one feedback per fragment, plus, for each configured
+            read-back attempt, one dataset read, its SDK tenant probe, one
+            examples list page, one SDK tenant probe per exported example,
+            and one feedback list page per up-to-100 read-back rows (bounded
+            by the SDK's 128-row read break).
+
+        Raises:
+            ValueError: When ``readback_attempts`` is below one.
         """
-        return 2 + 1 + 1 + 1 + len(self.runs) + len(self.feedback) + 2
+        if readback_attempts < 1:
+            raise ValueError("Read-back attempt limit must be positive.")
+        feedback_pages = max(1, -(-min(len(self.feedback), 128) // 100))
+        submit = 2 + 2 + 1 + 1 + 1 + len(self.runs) + len(self.feedback)
+        per_attempt = 1 + 1 + 1 + len(self.examples) + feedback_pages
+        return submit + readback_attempts * per_attempt
 
 
 _FACT_KEYS: Final = (
@@ -327,13 +844,21 @@ def build_export_plan(
             )
         )
         scenario_run_id = str(identity_uuid(("run", run_id, scenario_id)))
+        # The local scenario trace identity of record: correlation metadata
+        # only. It is never sent as the exported run's ``trace_id`` field:
+        # a created run is a root run, and the LangSmith run-create contract
+        # requires a root run's trace_id to be the run's own identifier (the
+        # first segment of the server-generated dotted order); a mismatching
+        # root-run trace_id is rejected by the vendor with HTTP 400
+        # (observed in Step 292 at run creation).
         trace_id = str(rows[0].trace_id) if rows else str(
             identity_uuid((run_id, scenario_id, "trace"))
         )
         runs.append(
             LangSmithRunFragment(
                 run_id=scenario_run_id,
-                trace_id=trace_id,
+                # Root-run trace invariant: trace_id == run_id.
+                trace_id=scenario_run_id,
                 name=f"{prefix}:{scenario_id}",
                 inputs={"scenario_id": scenario_id, "input_digest": digest},
                 outputs=(
@@ -583,7 +1108,7 @@ class _OwnedHttpBoundary:
         ledger: _RequestLedger,
         adapter: requests.adapters.HTTPAdapter,
         *,
-        seam: Callable[[list[dict[str, object]], object], bytes | None] | None,
+        seam: Callable[[list[dict[str, object]], object], _SeamContent] | None,
     ) -> None:
         self._settings = settings
         self._ledger = ledger
@@ -591,6 +1116,16 @@ class _OwnedHttpBoundary:
         self._seam = seam
         self._live_deadline: float | None = None
         self._deadline_refused = False
+        # Bounded per-request status of record: reset at the start of every
+        # send and set only from a validated integer status code of an
+        # actually received response, so a failure diagnostic can never
+        # fabricate a status or reuse a stale earlier response's status.
+        self.last_status_code: int | None = None
+        # Bounded per-request validation classification of record: set only
+        # from the bounded structured inspection of a 400/422 response body
+        # (fixed allowlisted tokens; never vendor-derived strings) and reset
+        # at the start of every send with the other per-request diagnostics.
+        self.last_validation_category: str | None = None
         parts = urlsplit(settings.api_url or "")
         port = parts.port or (443 if parts.scheme == "https" else 80)
         self._origin = (parts.scheme, parts.hostname or "", port)
@@ -620,19 +1155,32 @@ class _OwnedHttpBoundary:
                 redirects, oversized bodies and transport failures; retries
                 are zero because the mounted adapter has none and this
                 boundary never repeats a request.
+
+        Attributes:
+            last_refusal: Sanitized reason of the most recent refusal raised
+                here (fixed ``RefusalSource`` identifier, reset per request).
+            last_transport_category: Bounded sanitized transport category of
+                the most recent transport-level failure (exception identity
+                only; never its message or any payload).
         """
+        # Diagnostics describe only the request being sent; reset per request
+        # so a stale earlier refusal can never label a later failure.
+        self.last_refusal: str | None = None
+        self.last_transport_category: str | None = None
+        self.last_status_code = None
+        self.last_validation_category = None
         parsed = urlsplit(getattr(request, "url", ""))
         request_port = parsed.port or (443 if parsed.scheme == "https" else 80)
         deadline = self._live_deadline
         if deadline is not None and _MONOTONIC_CLOCK() >= deadline:
             # Whole-run deadline: no new request may begin after exhaustion.
             self._deadline_refused = True
-            raise LangSmithExportError(RefusalSource.DEADLINE)
+            raise self._refusal(RefusalSource.DEADLINE)
         if ((parsed.scheme, parsed.hostname, request_port) != self._origin
                 or "@" in (parsed.netloc or "")):
-            raise LangSmithExportError(RefusalSource.TRANSPORT)
+            raise self._refusal(RefusalSource.TRANSPORT)
         if not self._ledger.charge():
-            raise LangSmithExportError(RefusalSource.BUDGET)
+            raise self._refusal(RefusalSource.BUDGET)
         if self._seam is not None:
             self.observed.append({
                 "method": getattr(request, "method", ""),
@@ -641,7 +1189,18 @@ class _OwnedHttpBoundary:
                 "body": getattr(request, "body", None),
             })
             content = self._seam(self.observed, request)
-            return self._canned_response(request, content)
+            response = self._canned_response(request, content)
+            # The canned seam response is the response of record here; its
+            # validated status is captured exactly like a network response,
+            # and a documented validation status is classified through the
+            # same bounded owned-boundary classifier as a network response.
+            status = getattr(response, "status_code", 0)
+            if type(status) is int and 100 <= status <= 599:
+                self.last_status_code = status
+            if type(status) is int and status in _VALIDATION_STATUS_CODES:
+                self.last_validation_category = _validation_category_of_body(
+                    getattr(response, "_content", None))
+            return response
         # ``requests.adapters.HTTPAdapter.send`` takes no allow_redirects
         # argument; the boundary owns redirect policy here: any 3xx is
         # returned by urllib3 un-followed and refused outright, so no redirect
@@ -653,21 +1212,47 @@ class _OwnedHttpBoundary:
         }
         try:
             response = self._adapter.send(request, **send_kwargs)
-        except Exception:
-            # Reservations are never refunded, including after failures.
+        except Exception as exc:
+            # Reservations are never refunded, including after failures. The
+            # failure category is recorded from exception identity only.
+            self.last_transport_category = _failure_category_of(exc)
             raise LangSmithExportError(RefusalSource.TRANSPORT) from None
         status = getattr(response, "status_code", 0)
+        if type(status) is int and 100 <= status <= 599:
+            self.last_status_code = status
         if isinstance(status, int) and 300 <= status < 400:
             response.close()
-            raise LangSmithExportError(RefusalSource.REDIRECT)
-        return self._read_bounded(response)
+            raise self._refusal(RefusalSource.REDIRECT)
+        response = self._read_bounded(response)
+        if type(status) is int and status in _VALIDATION_STATUS_CODES:
+            # Bounded structured inspection of the rejected body, at the
+            # owned boundary and before any SDK exception transformation.
+            self.last_validation_category = _validation_category_of_body(
+                getattr(response, "_content", None))
+        return response
+
+    def _refusal(self, reason: str) -> LangSmithExportError:
+        """Record and return one sanitized boundary refusal of record."""
+        self.last_refusal = reason
+        return LangSmithExportError(reason)
 
     def _canned_response(
-        self, prepared: object, content: bytes | None
+        self, prepared: object, content: _SeamContent
     ) -> requests.Response:
-        """Deterministic in-process response for the reserved test origin."""
+        """Deterministic in-process response for the reserved test origin.
+
+        The seam may return ``None``/bytes for a 200 response or an exact
+        ``(status, body)`` tuple carrying one validated HTTP status, which is
+        how the reserved test origin produces status-coded protocol fixtures
+        (for example a conflict response). Nothing here reaches the network.
+        """
         response = requests.Response()
         response.status_code = 200
+        if type(content) is tuple:
+            status, content = content
+            if type(status) is not int or not 100 <= status <= 599:
+                raise LangSmithExportError(RefusalSource.MALFORMED_PLAN)
+            response.status_code = status
         response._content = b"{}" if content is None else content
         response.headers["Content-Type"] = "application/json"
         response.request = prepared
@@ -678,20 +1263,21 @@ class _OwnedHttpBoundary:
         header = response.headers.get("Content-Length")
         if header is not None and int(header) > MAX_RESPONSE_BODY_BYTES:
             response.close()
-            raise LangSmithExportError(RefusalSource.OVERSIZED_RESPONSE)
+            raise self._refusal(RefusalSource.OVERSIZED_RESPONSE)
         data = b""
         while len(data) <= MAX_RESPONSE_BODY_BYTES:
             try:
                 chunk = response.raw.read(65_536, decode_content=True)
-            except Exception:
+            except Exception as exc:
                 response.close()
+                self.last_transport_category = _failure_category_of(exc)
                 raise LangSmithExportError(RefusalSource.TRANSPORT) from None
             if not chunk:
                 break
             data += chunk
         if len(data) > MAX_RESPONSE_BODY_BYTES:
             response.close()
-            raise LangSmithExportError(RefusalSource.OVERSIZED_RESPONSE)
+            raise self._refusal(RefusalSource.OVERSIZED_RESPONSE)
         response._content = data
         response._content_consumed = True
         response.raw.release_conn()
@@ -715,7 +1301,7 @@ class LangSmithSdkTransport(LangSmithTransport):
         settings: LangSmithSettings,
         *,
         runtime: object | None = None,
-        in_process_seam: Callable[[list[dict[str, object]], object], bytes | None] | None = None,
+        in_process_seam: Callable[[list[dict[str, object]], object], _SeamContent] | None = None,
         opt_in: bool = False,
     ) -> None:
         """Construct the SDK transport.
@@ -748,6 +1334,9 @@ class LangSmithSdkTransport(LangSmithTransport):
         self._settings = settings
         self._seam = in_process_seam
         self._exported_runs: set[str] = set()
+        self._last_operation: str | None = None
+        self._last_http_status: str | None = None
+        self._last_failed_operation: str | None = None
         self._ledger = _RequestLedger(
             max_requests=settings.max_http_requests,
             reservation_per_request_usd=settings.reservation_per_request_usd,
@@ -828,6 +1417,8 @@ class LangSmithSdkTransport(LangSmithTransport):
         # at the same prefix, and therefore the adapter the session uses.
         session.mount("http://", self._boundary)
         session.mount("https://", self._boundary)
+        self._last_refusal: str | None = None
+        self._last_category: str | None = None
         self._closed = False
         self._close_attempted = False
         self._close_result = False
@@ -835,6 +1426,110 @@ class LangSmithSdkTransport(LangSmithTransport):
     def _detach(self) -> None:
         for logger in self._loggers:
             logger.removeFilter(self._log_filter)
+
+    @property
+    def last_refusal(self) -> str | None:
+        """Return the sanitized refusal reason of the most recent failure.
+
+        The value is a fixed secret-free ``RefusalSource`` identifier; it is
+        diagnostic evidence of record and carries no vendor message, body,
+        header or credential content. ``None`` before any refusal.
+        """
+        return self._last_refusal
+
+    @property
+    def failure_category(self) -> str | None:
+        """Return the bounded sanitized category of the most recent failure.
+
+        The value is one of the fixed allowlisted identifiers in
+        ``_FAILURE_CATEGORIES`` (literally ``"unknown"`` when the underlying
+        cause is not classifiable) or ``None`` before any failure. It is
+        derived from exception identity, application-owned refusal reasons
+        and the owned boundary's bounded 400/422 validation classifier only;
+        exception messages and headers are never read or rendered, and the
+        validation classifier emits only fixed allowlisted tokens (never any
+        vendor-derived string).
+        """
+        return self._last_category
+
+    @property
+    def http_status_class(self) -> str | None:
+        """Return the bounded status class of the most recent failed response.
+
+        The value is a fixed allowlisted identifier in ``_HTTP_STATUS_CLASSES``
+        (or ``None`` when no validated HTTP status was observed for the failed
+        request). It is derived only from a validated integer status code read
+        at the application-owned HTTP boundary for the request of record;
+        never from exception message text, headers, bodies, and never
+        fabricated or reused from an earlier request.
+        """
+        return self._last_http_status
+
+    @property
+    def failed_operation(self) -> str | None:
+        """Return the bounded operation identifier of the most recent failure.
+
+        The value is one of the fixed application-owned identifiers in
+        ``_OPERATIONS`` (or ``None``); it is assigned only where the
+        application itself established which native operation failed (the
+        exception escaped while that operation was executing, or the owned
+        boundary refused that operation's request) and carries no URL,
+        payload or vendor content.
+        """
+        return self._last_failed_operation
+
+    def _record_refusal(self, reason: str) -> LangSmithExportError:
+        """Record and return one sanitized refusal of record."""
+        self._last_refusal = reason
+        self._last_category = _REFUSAL_CATEGORIES[reason]
+        # Application-policy refusals carry no HTTP status or operation of
+        # record: no request-level status established them. The operation
+        # attribution is also withheld for policy refusals decided on
+        # already-read state, where no native request failed.
+        if reason in _POLICY_REFUSALS:
+            self._last_operation = None
+        self._last_failed_operation = _bounded_operation(self._last_operation)
+        return LangSmithExportError(reason)
+
+    def _record_transport_failure(self, exc: BaseException) -> str:
+        """Record one sanitized transport-level failure and return its category.
+
+        The owned boundary's per-request refusal of record wins when present
+        (it raised the refusal that the SDK wrapped into an opaque error); the
+        exception's own bounded identity classification is the fallback.
+        Unclassifiable failures remain honestly ``unknown``. The bounded
+        status class and failed-operation identifier are recorded from the
+        boundary's validated per-request state for the request of record only.
+        """
+        boundary_status = getattr(self._boundary, "last_status_code", None)
+        self._last_http_status = _http_status_class_of(boundary_status)
+        boundary_reason = getattr(self._boundary, "last_refusal", None)
+        if type(boundary_reason) is str:
+            # The application-owned boundary refusal is the refusal of record
+            # for the failed request; the raised transport error is only the
+            # sanitized wrapper the SDK forced on it.
+            self._last_refusal = boundary_reason
+            self._last_category = _REFUSAL_CATEGORIES[boundary_reason]
+        else:
+            self._last_refusal = RefusalSource.TRANSPORT
+            # The owned boundary's bounded validation classification of the
+            # rejected request wins over identity classification: it is
+            # derived from the actual received 400/422 response at the
+            # application-owned boundary, where the pinned SDK collapses the
+            # response into an opaque error whose type name cannot
+            # distinguish documented validation rejections.
+            validation_category = getattr(
+                self._boundary, "last_validation_category", None)
+            boundary_category = getattr(self._boundary, "last_transport_category", None)
+            self._last_category = (
+                validation_category
+                if type(validation_category) is str
+                and validation_category in _FAILURE_CATEGORIES
+                else _bounded_category(boundary_category)
+                if type(boundary_category) is str else _failure_category_of(exc)
+            )
+        self._last_failed_operation = _bounded_operation(self._last_operation)
+        return self._last_category
 
     def submit_plan(self, plan: LangSmithExportPlan) -> None:
         """Blocking strict execution of one plan; retries are exactly zero.
@@ -846,22 +1541,47 @@ class LangSmithSdkTransport(LangSmithTransport):
             LangSmithExportError: With a fixed refusal reason, never content.
         """
         if self._closed:
-            raise LangSmithExportError(RefusalSource.CLOSED)
+            raise self._record_refusal(RefusalSource.CLOSED)
         if plan.run_id in self._exported_runs:
             # A repeated export of the same run is refused without requests.
-            raise LangSmithExportError(RefusalSource.REPEAT_EXPORT)
+            raise self._record_refusal(RefusalSource.REPEAT_EXPORT)
+        # Diagnostics describe only this submission; reset so a stale earlier
+        # failure can never label this one.
+        self._last_operation = None
+        self._last_http_status = None
+        self._last_failed_operation = None
+        self._last_category = None
         try:
             self._execute_plan(plan)
-        except LangSmithExportError:
+        except LangSmithExportError as exc:
+            self._record_refusal(exc.reason)
             raise
-        except Exception:
+        except Exception as exc:
+            self._record_transport_failure(exc)
             raise LangSmithExportError(RefusalSource.TRANSPORT) from None
         self._exported_runs.add(plan.run_id)
 
     def _execute_plan(self, plan: LangSmithExportPlan) -> None:
-        """Run the dataset/project/run/feedback request sequence exactly once."""
+        """Run the reconciled dataset/project/run/feedback sequence exactly once.
+
+        Existing deterministic vendor state is reconciled idempotently under
+        the accepted contract: equivalent existing examples are reused (never
+        re-created), only authorized missing work is created, and
+        incompatible existing state fails closed without overwriting or
+        deleting anything. Conflicting project creations are reconciled by one
+        bounded verification read; a conflict that cannot be confirmed
+        equivalent fails closed. A tolerated run conflict is confirmed by one
+        bounded read of that run's deterministic identifier, so a
+        pre-existing run is never accepted merely because the pinned SDK
+        suppressed its conflict. Conflicting feedback creations are
+        reconciled by one bounded read of the plan's feedback state.
+        """
+        from langsmith.utils import LangSmithConflictError, LangSmithNotFoundError
+
         client = self._client
+        self._last_operation = "dataset_lookup"
         existing = client.has_dataset(dataset_name=plan.dataset_name)
+        self._last_operation = "dataset_read" if existing else "dataset_create"
         fetched = (
             client.read_dataset(dataset_name=plan.dataset_name)
             if existing else client.create_dataset(
@@ -878,44 +1598,187 @@ class LangSmithSdkTransport(LangSmithTransport):
         dataset_id = getattr(fetched, "id", None)
         if not dataset_id:
             raise LangSmithExportError(RefusalSource.MALFORMED_PLAN)
-        client.create_examples(
-            dataset_id=dataset_id,
-            examples=[
-                {
-                    "id": example.example_id,
-                    "inputs": dict(example.inputs),
-                    "outputs": dict(example.outputs),
-                    "metadata": dict(example.metadata),
-                }
-                for example in plan.examples
-            ],
-        )
-        client.create_project(
-            plan.project_name,
-            reference_dataset_id=dataset_id,
-            description="Module7 evaluation evidence export",
-        )
+        missing = plan.examples
+        if existing:
+            # Bounded reconciliation read of the existing dataset (the same
+            # one-page read convention as the accepted read-back).
+            self._last_operation = "examples_list"
+            existing_rows = list(client.list_examples(dataset_id=dataset_id, limit=128))
+            missing = _reconcile_examples(plan.examples, existing_rows)
+        if missing:
+            self._last_operation = "examples_create"
+            try:
+                client.create_examples(
+                    dataset_id=dataset_id,
+                    examples=[
+                        {
+                            "id": example.example_id,
+                            "inputs": dict(example.inputs),
+                            "outputs": dict(example.outputs),
+                            "metadata": dict(example.metadata),
+                        }
+                        for example in missing
+                    ],
+                )
+            except LangSmithConflictError:
+                # A concurrent or duplicate creation conflict is never
+                # treated as success: one bounded re-reconciliation read
+                # either confirms equivalent existing state or fails closed.
+                self._last_operation = "examples_list"
+                rows = list(client.list_examples(dataset_id=dataset_id, limit=128))
+                if _reconcile_examples(plan.examples, rows):
+                    raise LangSmithExportError(
+                        RefusalSource.EXISTING_RECORD_CONFLICT
+                    ) from None
+        self._last_operation = "project_create"
+        try:
+            client.create_project(
+                plan.project_name,
+                reference_dataset_id=dataset_id,
+                description="Module7 evaluation evidence export",
+            )
+        except LangSmithConflictError:
+            # The deterministic project name already exists vendor-side;
+            # confirm it is the same experiment before reusing it.
+            self._last_operation = "project_lookup"
+            project = client.read_project(project_name=plan.project_name)
+            if str(getattr(project, "reference_dataset_id", "")) != str(dataset_id):
+                raise LangSmithExportError(
+                    RefusalSource.EXISTING_RECORD_CONFLICT
+                ) from None
         for fragment in plan.runs:
+            self._last_operation = "run_create"
+            # A created run is a root run. The documented run ordering
+            # representation is one segment per run, formatted
+            # ``<run start time in %Y%m%dT%H%M%S%fZ><run id>`` — the same
+            # construction the pinned SDK itself uses for a root run
+            # (``langsmith/run_trees.py`` ``_create_current_dotted_order``)
+            # and in the vendor's own REST tracing example. The serialized
+            # invariants are: the run id is the last 36 characters of the
+            # dotted order, the trace id is the first (and here only) UUID
+            # in it, and the segment timestamp is the run's own start time.
+            # Supplying ``trace_id`` without a ``dotted_order`` leaves the
+            # documented ordering representation missing — the vendor
+            # rejected exactly that payload class with an HTTP 400 whose
+            # bounded content classified ``validation_dotted_order``
+            # (Step 296) — so the run create supplies its start time and
+            # the matching dotted order together.
+            start_time = datetime.now(UTC)
             client.create_run(
                 fragment.name,
                 dict(fragment.inputs),
                 "chain",
                 project_name=plan.project_name,
                 outputs=dict(fragment.outputs),
-                metadata=dict(fragment.metadata),
+                # Run correlation metadata travels in ``extra.metadata``:
+                # that is the pinned SDK's Run schema location for run
+                # metadata (the ``metadata`` property reads
+                # ``extra["metadata"]``), and the published server run
+                # schema has no top-level metadata field.
+                extra={"metadata": dict(fragment.metadata)},
                 id=fragment.run_id,
                 trace_id=fragment.trace_id,
                 reference_example_id=fragment.reference_example_id,
+                start_time=start_time,
+                dotted_order=(
+                    f"{start_time:%Y%m%dT%H%M%S%fZ}{fragment.run_id}"
+                ),
             )
+            if getattr(self._boundary, "last_status_code", None) == 409:
+                # The pinned SDK suppresses the conflict for an already
+                # existing deterministic run id. That suppression is not a
+                # confirmation: the pre-existing run is read once (one
+                # bounded read by its deterministic identifier, never a
+                # search or a listing) and must be materially equivalent to
+                # the planned run before the export may continue.
+                self._last_operation = "run_lookup"
+                try:
+                    existing_run = client.read_run(fragment.run_id)
+                except LangSmithNotFoundError:
+                    raise LangSmithExportError(
+                        RefusalSource.EXISTING_RECORD_CONFLICT
+                    ) from None
+                if not _equivalent_run(existing_run, fragment):
+                    raise LangSmithExportError(
+                        RefusalSource.EXISTING_RECORD_CONFLICT
+                    ) from None
+        self._create_feedback(client, plan)
+
+    def _create_feedback(
+        self, client: object, plan: LangSmithExportPlan
+    ) -> None:
+        """Create the plan's feedback records, reconciling existing state once.
+
+        A repeated deterministic feedback id conflicts and the pinned SDK does
+        not tolerate that conflict, so it is caught here. The conflict is not
+        treated as success: one bounded reconciliation read confirms the
+        plan's whole feedback state at once — the same one-page convention and
+        the same typed comparison the accepted read-back uses — instead of one
+        read per conflicting record. Equivalent existing records are reused
+        without a write, records the bounded read shows as absent are created
+        once, and an inequivalent existing record fails closed and is never
+        overwritten or deleted.
+
+        Args:
+            client: The owned SDK client.
+            plan: The deterministic export plan.
+
+        Raises:
+            LangSmithExportError: With ``existing_record_conflict`` when the
+                existing feedback state cannot be confirmed equivalent.
+        """
+        from langsmith.utils import LangSmithConflictError
+
+        reconciled: dict[str, object] | None = None
         for fragment in plan.feedback:
-            client.create_feedback(
-                run_id=fragment.run_id,
-                key=fragment.key,
-                score=fragment.score,
-                feedback_id=fragment.feedback_id,
-                source_info=dict(fragment.source_info),
-                stop_after_attempt=1,
-            )
+            if reconciled is None:
+                self._last_operation = "feedback_create"
+                try:
+                    client.create_feedback(
+                        run_id=fragment.run_id,
+                        key=fragment.key,
+                        score=fragment.score,
+                        feedback_id=fragment.feedback_id,
+                        source_info=dict(fragment.source_info),
+                        stop_after_attempt=1,
+                    )
+                    continue
+                except LangSmithConflictError:
+                    pass
+                # One bounded reconciliation read confirms the whole plan's
+                # feedback state instead of one read per conflicting record.
+                self._last_operation = "feedback_reconcile"
+                reconciled = {
+                    str(getattr(row, "id", "")): row
+                    for row in client.list_feedback(
+                        run_ids=[item.run_id for item in plan.runs], limit=128
+                    )
+                }
+            row = reconciled.get(fragment.feedback_id)
+            if row is None:
+                # The bounded reconciliation read shows this record as absent:
+                # it is created once, and a further conflict is not silently
+                # tolerated.
+                self._last_operation = "feedback_create"
+                try:
+                    client.create_feedback(
+                        run_id=fragment.run_id,
+                        key=fragment.key,
+                        score=fragment.score,
+                        feedback_id=fragment.feedback_id,
+                        source_info=dict(fragment.source_info),
+                        stop_after_attempt=1,
+                    )
+                except LangSmithConflictError:
+                    raise LangSmithExportError(
+                        RefusalSource.EXISTING_RECORD_CONFLICT
+                    ) from None
+                continue
+            if not _equivalent_feedback(row, fragment):
+                raise LangSmithExportError(
+                    RefusalSource.EXISTING_RECORD_CONFLICT
+                ) from None
+            # An equivalent existing record is reused without a write.
 
     def read_back(self, plan: LangSmithExportPlan) -> dict[str, int]:
         """Bounded readback of exported examples and feedback.
@@ -931,17 +1794,27 @@ class LangSmithSdkTransport(LangSmithTransport):
             LangSmithExportError: With a fixed refusal reason.
         """
         if self._closed:
-            raise LangSmithExportError(RefusalSource.CLOSED)
+            raise self._record_refusal(RefusalSource.CLOSED)
+        # Diagnostics describe only this read-back; reset per attempt.
+        self._last_operation = None
+        self._last_http_status = None
+        self._last_failed_operation = None
+        self._last_category = None
         try:
+            self._last_operation = "readback_dataset_read"
             dataset = self._client.read_dataset(dataset_name=plan.dataset_name)
             dataset_id = dataset.id
+            self._last_operation = "readback_examples_list"
             examples = list(self._client.list_examples(dataset_id=dataset_id, limit=128))
+            self._last_operation = "readback_feedback_list"
             feedbacks = list(
                 self._client.list_feedback(run_ids=[f.run_id for f in plan.runs], limit=128)
             )
-        except LangSmithExportError:
+        except LangSmithExportError as exc:
+            self._record_refusal(exc.reason)
             raise
-        except Exception:
+        except Exception as exc:
+            self._record_transport_failure(exc)
             raise LangSmithExportError(RefusalSource.TRANSPORT) from None
         matches: dict[str, str] = {
             example.example_id: example.inputs["input_digest"]
@@ -1089,7 +1962,30 @@ class LiveVerificationResult:
         expected_examples/confirmed_examples: Readback comparison counts.
         expected_feedback/confirmed_feedback: Readback comparison counts.
         close_state: Bounded close state of record.
-        evidence: Credential-free evidence fragment; never a live claim.
+        evidence: Credential-free evidence fragment; never a live claim. The
+            ``request_accounting`` entry carries the ledger's authoritative
+            request/cost accounting when a ledger exists; its absence means
+            the accounting is unavailable, never that zero requests were sent.
+        failure_stage: Sanitized stage of a failed or unresolved run
+            ("budget_planning", "submit", "readback" or "deadline"), set only
+            where the actual execution state establishes the stage; None on
+            confirmed outcomes.
+        failure_category: Bounded sanitized failure category from the fixed
+            allowlist in ``_FAILURE_CATEGORIES`` (literally "unknown" when the
+            underlying cause is not classifiable), set only on failed and
+            unresolved outcomes; never a vendor message or payload. For a
+            rejected 400/422 request the value may be a fixed ``validation_*``
+            token derived by the owned boundary's bounded structured
+            inspection of the response body (documented field literals and
+            shapes only; never any vendor-derived string).
+        http_status_class: Bounded sanitized HTTP status class from the fixed
+            allowlist in ``_HTTP_STATUS_CLASSES``, set only where a validated
+            status was observed at the owned HTTP boundary for the failed
+            request of record; None when unavailable, never fabricated.
+        failed_operation: Bounded application-owned operation identifier from
+            the fixed allowlist in ``_OPERATIONS``, set only where the
+            application established which native operation failed; None when
+            attribution is not established.
     """
 
     outcome: str
@@ -1103,6 +1999,48 @@ class LiveVerificationResult:
     confirmed_feedback: int
     close_state: str
     evidence: dict[str, object] = field(default_factory=dict)
+    failure_stage: str | None = None
+    failure_category: str | None = None
+    http_status_class: str | None = None
+    failed_operation: str | None = None
+
+
+def _reconciled_result(
+    result: LiveVerificationResult, close_label: str
+) -> LiveVerificationResult:
+    """Rebuild a non-confirmed result after transport closure, unupgraded.
+
+    The reconciliation preserves every material diagnostic fact of record —
+    outcome, identifiers, comparison counts, the available request-ledger
+    accounting and the sanitized failure stage/category — while clearing the
+    evidence class: a non-confirmed or uncleanly closed run is never
+    ``live_vendor`` and never loses its available accounting.
+
+    Args:
+        result: The execution result produced before the close decision.
+        close_label: The fixed close label decided by the whole-branch owner.
+
+    Returns:
+        The reconciled result with ``evidence_class=None`` and the retained
+        evidence and diagnostics.
+    """
+    return LiveVerificationResult(
+        outcome=result.outcome,
+        evidence_class=None,
+        run_id=result.run_id,
+        report_digest=result.report_digest,
+        exported_subset=result.exported_subset,
+        expected_examples=result.expected_examples,
+        confirmed_examples=result.confirmed_examples,
+        expected_feedback=result.expected_feedback,
+        confirmed_feedback=result.confirmed_feedback,
+        close_state=close_label,
+        evidence=result.evidence,
+        failure_stage=result.failure_stage,
+        failure_category=result.failure_category,
+        http_status_class=result.http_status_class,
+        failed_operation=result.failed_operation,
+    )
 
 
 def _qualified_live_provenance(transport: object) -> bool:
@@ -1203,7 +2141,11 @@ def run_live_langsmith_verification(
         reservation_per_request_usd=settings.reservation_per_request_usd,
         run_cost_limit_usd=settings.run_cost_limit_usd,
     )
-    if not ledger.plan_requests(plan.worst_case_requests()):
+    if not ledger.plan_requests(
+        plan.worst_case_requests(readback_attempts=settings.readback_attempts)
+    ):
+        # Pre-transmission refusal: no transport exists yet and no request is
+        # ever sent; the planning ledger's own accounting is of record.
         return LiveVerificationResult(
             outcome=RefusalSource.BUDGET,
             evidence_class=None,
@@ -1216,6 +2158,8 @@ def run_live_langsmith_verification(
             confirmed_feedback=0,
             close_state="not_started",
             evidence=ledger.accounting(),
+            failure_stage="budget_planning",
+            failure_category="budget_refused",
         )
     transport = LangSmithSdkTransport(settings, runtime=runtime, opt_in=opt_in)
     transport._boundary._live_deadline = deadline
@@ -1228,18 +2172,7 @@ def run_live_langsmith_verification(
     if close_label == "busy":
         close_label = "close_busy"
     if result.outcome != "confirmed" or close_label != "closed":
-        result = LiveVerificationResult(
-            outcome=result.outcome,
-            evidence_class=None,
-            run_id=result.run_id,
-            report_digest=result.report_digest,
-            exported_subset=result.exported_subset,
-            expected_examples=result.expected_examples,
-            confirmed_examples=result.confirmed_examples,
-            expected_feedback=result.expected_feedback,
-            confirmed_feedback=result.confirmed_feedback,
-            close_state=close_label,
-        )
+        result = _reconciled_result(result, close_label)
     elif _qualified_live_provenance(transport):
         # The only live_vendor mint in the application: the owned chain,
         # after qualification, confirmed behave and cleanly closed, upgrades
@@ -1256,6 +2189,10 @@ def run_live_langsmith_verification(
             confirmed_feedback=result.confirmed_feedback,
             close_state=close_label,
             evidence=result.evidence,
+            failure_stage=result.failure_stage,
+            failure_category=result.failure_category,
+            http_status_class=result.http_status_class,
+            failed_operation=result.failed_operation,
         )
     # Confirmed behavior on an unqualified transport stays capped at the
     # mocked/provider contract as produced by ``_execute_live``.
@@ -1292,6 +2229,8 @@ def _deadline_timeout_result(
         confirmed_feedback=0,
         close_state="unresolved",
         evidence={"request_accounting": transport.accounting()},
+        failure_stage="deadline",
+        failure_category="timeout",
     )
 
 
@@ -1332,6 +2271,10 @@ def _execute_live(
     expected_examples = len(plan.examples)
     expected_feedback = len(plan.feedback)
     settings = transport._settings
+    failure_stage: str | None = None
+    failure_category: str | None = None
+    http_status: str | None = None
+    operation: str | None = None
     if _exhausted(transport, deadline):
         transport._boundary._deadline_refused = True
         return _deadline_timeout_result(transport, plan, digest, subset)
@@ -1342,6 +2285,8 @@ def _execute_live(
     confirmed_feedback = 0
     label = "export_failed"
     if submit_result == "timeout":
+        # The ledger exists and already holds every never-refunded charge
+        # made before the bounded wait expired; retain its accounting.
         return LiveVerificationResult(
             outcome="timeout_unresolved",
             evidence_class=None,
@@ -1353,11 +2298,26 @@ def _execute_live(
             expected_feedback=expected_feedback,
             confirmed_feedback=0,
             close_state="unresolved",
+            evidence={"request_accounting": transport.accounting()},
+            failure_stage="submit",
+            failure_category="timeout",
+        )
+    if submit_result == "failed":
+        failure_stage = "submit"
+        failure_category = _bounded_category(
+            getattr(transport, "failure_category", None)
+        )
+        http_status = _bounded_status_class(
+            getattr(transport, "http_status_class", None)
+        )
+        operation = _bounded_operation(
+            getattr(transport, "failed_operation", None)
         )
     if submit_result == "failed" and _exhausted(transport, deadline):
         return _deadline_timeout_result(transport, plan, digest, subset)
     if submit_result == "ok":
         label = "readback_not_confirmed"
+        timed_out = busy = failed = False
         for attempt in range(settings.readback_attempts):
             if _exhausted(transport, deadline):
                 transport._boundary._deadline_refused = True
@@ -1367,11 +2327,15 @@ def _execute_live(
             ))
             if result == "timeout":
                 label = "timeout_unresolved"
+                timed_out = True
                 break
             if result == "failed" and _exhausted(transport, deadline):
                 return _deadline_timeout_result(transport, plan, digest, subset)
             if result == "busy":
+                busy = True
                 continue
+            if result == "failed":
+                failed = True
             if result == "ok" and isinstance(counts, dict):
                 confirmed_examples = min(counts.get("examples", 0), expected_examples)
                 confirmed_feedback = min(counts.get("feedback", 0), expected_feedback)
@@ -1381,6 +2345,21 @@ def _execute_live(
                     break
             if attempt + 1 < settings.readback_attempts:
                 time.sleep(settings.readback_interval_seconds)
+        if label != "confirmed":
+            failure_stage = "readback"
+            failure_category = (
+                "timeout" if timed_out else "lifecycle_busy" if busy else
+                _bounded_category(getattr(transport, "failure_category", None))
+                if failed else "readback_not_found"
+            )
+            http_status = (
+                _bounded_status_class(getattr(transport, "http_status_class", None))
+                if failed else None
+            )
+            operation = (
+                _bounded_operation(getattr(transport, "failed_operation", None))
+                if failed else None
+            )
     # The mint cap: confirmed behavior proves limited execution success only.
     # ``_execute_live`` has no authority to mint ``live_vendor``; unqualified
     # execution (transport-injected, seam, fake, mocked, local or otherwise
@@ -1401,6 +2380,10 @@ def _execute_live(
         confirmed_feedback=confirmed_feedback,
         close_state="unresolved",
         evidence={"request_accounting": transport.accounting()},
+        failure_stage=failure_stage,
+        failure_category=failure_category,
+        http_status_class=http_status,
+        failed_operation=operation,
     )
 
 
