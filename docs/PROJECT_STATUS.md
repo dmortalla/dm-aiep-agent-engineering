@@ -46,3 +46,9 @@ Repository-level presentation normalization may proceed separately to align comp
 - Implementation: Stories 1-13 complete and independently accepted; Story 12 Slice 1 accepted (`1666e99`); Story 12 Slice 2 release reconciliation accepted (`d4d2fd0`); Story 13 live-provider evidence and secure BYOK accepted
 - Architecture ADR: module-06-5/docs/adr/001-module-06-5-architecture-baseline.md
 - Next phase: COMPLETE. Module 6.5 requires no further module-specific closeout work; future changes are optional portfolio-level documentation enhancements or genuine later revisions.
+
+## Module 7 pointer
+
+Module 7 - Reliability, Safety and Observability is integrated into `main`
+(commit `cbba08d`) and remains In Progress. Current status:
+[module-07/docs/PROJECT_STATUS.md](../module-07/docs/PROJECT_STATUS.md).
