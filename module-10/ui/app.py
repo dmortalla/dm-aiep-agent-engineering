@@ -319,8 +319,10 @@ with evidence:
     st.caption("After the exercise, the Azure API scaled to zero and the Azure reviewer "
                "stopped. This standalone console uses local telemetry and has no connection "
                "to those applications. The exercise establishes point-in-time behavior.")
-    st.caption("Recovery requirements RE-002 through RE-007 were deferred by the human "
-               "operator. Final release and Azure teardown require separate acceptance.")
+    st.caption("The human operator chose controlled retention of the Azure resources instead "
+               "of teardown; registry and usage charges can continue. Recovery requirements "
+               "RE-002 through RE-007 were deferred. Final release requires separate "
+               "acceptance.")
 
 # Required exact attribution, rendered at the bottom of the application outside
 # all tab-specific content, in both local and hosted modes.

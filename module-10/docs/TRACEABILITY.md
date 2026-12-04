@@ -270,7 +270,7 @@ replicas independently establish load distribution.
 | C-008, C-009 | Accepted for the bounded two-replica Azure exercise. Client latency and replica event counts support different claims. |
 | C-010, C-021 | Fail-fast build and container gates, hosted GitHub validation for `3a4a31f`, and a human-controlled digest-bound Azure publication and deployment lab. |
 | C-011, C-025 | Structured operational events and genuine correlated Azure Monitor receipt. The standalone console displays local events. |
-| C-012 | Bounded workload and live-provider cost controls, small Azure footprint, recorded cost review, suspended applications and teardown procedure. Final billing remains separate. |
+| C-012 | Bounded workload and live-provider cost controls, small Azure footprint, recorded cost review, suspended applications, a documented teardown procedure and an approved controlled retention. Final billing remains separate. |
 | C-013, C-014 | Health and graceful shutdown, bounded admission, fail-closed contracts, protected credentials and least-privilege Azure configuration. Security acceptance of any new release depends on its candidate checks. |
 | C-015 | Deployment-readiness register and operator preflight, ARM validation, digest and native acceptance evidence for the exercised deployment. |
 | C-016 | Tested incident classification plus operator guidance based on actual signals. |
@@ -282,8 +282,18 @@ replicas independently establish load distribution.
 Latest recorded Azure disposition was API scaled to zero and reviewer stopped
 on December 4, 2026. This does not establish current live resource state.
 The standalone Streamlit service has no dependency on those Azure applications.
-Operator-controlled Azure deletion and verification, publication of the local
-candidate, and final human release acceptance remain separate obligations.
+The console changes were then published as `a1e58ab`; hosted validation of that
+push succeeded and a hosted offline check passed. The Azure evidence above
+applies to `3a4a31f`, not to the upgraded dependency set of `a1e58ab`.
+
+**Final Azure disposition (Step 444.4): controlled retention.** The human
+authorized keeping the existing resource group and its six resources, with no
+deletion, and accepted an estimated registry expense of about USD 5 per month,
+subject to actual billing and usage charges. This replaces the planned teardown.
+No retention end date or review date was stated. A read-only check on
+December 4, 2026 found the reviewer stopped and the API at zero replicas with a
+minimum of zero; traffic from its allowed address can start it and add charges.
+Final human release acceptance and Step 445 closeout remain.
 
 RE-001 retains structural validation. The human deferred RE-002 through RE-007.
 Those stages are unimplemented and unsatisfied, and they no longer block release

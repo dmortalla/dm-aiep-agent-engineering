@@ -236,4 +236,8 @@ load distribution and telemetry gap. The results supersede earlier open
 provenance and scale findings for the exercised API revision. The Azure API
 scaled to zero after the run and the reviewer stopped. The rollback runbook
 remains operator-controlled. RE-002 through RE-007 are human-deferred.
-Final release and Azure teardown require separate human authorization.
+The human then approved controlled retention of the Azure resources in place of
+teardown (Step 444.4). Registry and usage charges can continue, and the API can
+still start from zero for traffic from its allowed address. Any later deletion
+requires fresh human authorization. Final release requires separate human
+acceptance.

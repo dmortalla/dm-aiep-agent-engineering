@@ -67,11 +67,12 @@ retained application log was checked for credential and provider diagnostics.
 The records cover the human demonstration and the visible application log.
 Hosted cross-session and invalid-key behavior were not exercised.
 
-The local release candidate uses a Reset control outside the inference form.
+Published revision `a1e58ab` uses a Reset control outside the inference form.
 Run live inference submits the credential and consent. Reset clears drafts and
 reports, retaining the selected mode, provider and model.
 
 The historical Azure reviewer image predates LIVE BYOK. The standalone
 Community Cloud console executes the application service in its own process.
-Future authorized publication can be verified with an offline run and synthetic
-credential checks.
+The hosted check of `a1e58ab` covered an offline run, Reset of its results and
+the empty live form. It entered no key and made no provider call; hosted Reset of
+a typed key draft was not exercised.
