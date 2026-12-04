@@ -49,6 +49,9 @@ Repository-level presentation normalization may proceed separately to align comp
 
 ## Module 7 pointer
 
-Module 7 - Reliability, Safety and Observability is integrated into `main`
-(commit `cbba08d`) and remains In Progress. Current status:
+Module 7 - Reliability, Safety and Observability remains In Progress pending
+final documentation publication, LinkedIn publication and formal closeout.
+Engineering and dependency remediation are accepted, the release is published
+to `main` and `isolated/module-07`, and hosted (D1-D8) and personal acceptance
+passed on 2026-12-04. Current status:
 [module-07/docs/PROJECT_STATUS.md](../module-07/docs/PROJECT_STATUS.md).

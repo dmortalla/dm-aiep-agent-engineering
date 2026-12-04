@@ -91,7 +91,7 @@ See [Module 6.5](module-06-5/docs/RELEASE_READINESS.md) and [Traceability](modul
 
 Module 7 implements an application-controlled reliability, safety, observability and evaluation system with a guided Streamlit reviewer console. Application code owns authorization, safety, retries, budgets, idempotency and evidence classification. Langfuse, LangSmith, Helicone and Guardrails AI sit behind application-owned adapters, and none of them can grant application authority.
 
-**Reviewer app:** https://dm-aiep-agent-engineering-module-07.streamlit.app — hosted deployment of the current release has not yet been verified, so the hosted app may not reflect the code described here. Run locally from `module-07`:
+**Reviewer app:** https://dm-aiep-agent-engineering-module-07.streamlit.app — deterministic/no-key mode is the default; hosted acceptance passed on 2026-12-04. Run locally from `module-07`:
 
 ```text
 cd module-07
@@ -111,7 +111,7 @@ uv run streamlit run streamlit_app.py
 
 ### Testing and evidence posture
 
-The accepted engineering candidate passed Ruff, 939 offline tests (three opt-in live cases deselected) and compileall. Deterministic fixtures, simulated failures and mocked provider contracts remain local evidence and are never promoted to live evidence.
+The accepted engineering candidate and its dependency-remediated release passed Ruff, 939 offline tests (three opt-in live cases deselected) and compileall. All 17 advisories identified in the dependency review were addressed in the accepted lockfile; this is a dated result, not a claim that no vulnerability exists. Deterministic fixtures, simulated failures and mocked provider contracts remain local evidence and are never promoted to live evidence. Hosted criteria D1-D8 and formal personal acceptance passed; no new real-provider execution was part of that verification.
 
 Live vendor evidence is **historical**; viewing it makes no vendor or model request.
 
@@ -123,12 +123,13 @@ Live vendor evidence is **historical**; viewing it makes no vendor or model requ
 
 ### Boundaries and exact status
 
-- **Module status: In Progress.** Hosted deployment verification, personal hosted verification, the comprehensive dependency vulnerability review and formal closeout remain outstanding.
+- **Module status: In Progress.** The release is published and accepted on the hosted app. Final documentation publication, LinkedIn publication and formal closeout remain pending.
 - No visitor authentication or cross-session rate limiting; prompt-injection detection is heuristic.
 - Intermittent Story 8 S19/S20 lifecycle behavior remains a recorded qualification.
-- Local results are not production availability, latency, security or cost certification.
+- The hosting platform upgrades some packages, so the hosted environment is not byte-identical to local development.
+- Local and hosted checks are not production availability, latency, security or cost certification.
 
-See [Module 7](module-07/README.md), [architecture](module-07/docs/ARCHITECTURE.md), [traceability](module-07/docs/TRACEABILITY.md), [deployment runbook](module-07/docs/DEPLOYMENT.md) and [project status](module-07/docs/PROJECT_STATUS.md) for exact implementation evidence and residual boundaries.
+See [Module 7](module-07/README.md), [user guide](module-07/docs/USER_GUIDE.md), [architecture](module-07/docs/ARCHITECTURE.md), [traceability](module-07/docs/TRACEABILITY.md), [deployment runbook](module-07/docs/DEPLOYMENT.md) and [project status](module-07/docs/PROJECT_STATUS.md) for exact implementation evidence and residual boundaries.
 
 ---
 

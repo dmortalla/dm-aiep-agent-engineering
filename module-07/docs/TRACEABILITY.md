@@ -154,8 +154,11 @@ It does not freeze architecture. Architecture remains subject to research, desig
 
 ## Step 300 hosted evidence and deployment reconciliation
 
-Lifecycle for every row: implemented and locally verified in Step 300;
-independent review pending; not published or deployed. Additive engineering
+Lifecycle for every row: implemented in Step 300 and since accepted as
+engineering work; published on `main` and `isolated/module-07`; hosted
+operational verification (D1–D8) and the owner's formal personal hosted
+acceptance passed on 2026-12-04. Final documentation publication and formal
+Module 7 closeout are still pending. Additive engineering
 controls are mapped to existing requirement identifiers; no requirement was
 added or reinterpreted. Decision record:
 [ADR-007-014](adr/ADR-007-014-hosted-evidence-operator-funded-boundary.md).
