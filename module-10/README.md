@@ -5,11 +5,12 @@ core and a FastAPI HTTP boundary. Deterministic inference performs no external
 network calls, credential loading, or privileged actions. Streamlit provides
 the accepted reviewer console (Stories 10.7 and 10.9 M3).
 
-From `module-10/`, install the module-local environment with `uv sync --locked
---python 3.12`. The committed `uv.lock` fixes development dependency resolution;
-Hatchling builds the installable `src/module10_ai` package. Ruff, pytest, and HTTPX are development tools. FastAPI and Uvicorn are runtime
-dependencies; Pydantic handles HTTP schemas only. Frozen standard-library
-dataclasses continue to define the framework-independent core.
+From `module-10/`, install the full test and reviewer environment with
+`uv sync --locked --group reviewer --python 3.12`. The committed `uv.lock`
+fixes dependency resolution. Hatchling builds the installable `src/module10_ai`
+package. FastAPI and Uvicorn are the HTTP service dependencies. Streamlit and
+the provider SDKs are installed by the reviewer group. Frozen standard-library
+dataclasses define the framework-independent core.
 
 The deterministic runtime counts Unicode alphabetic words, ignoring numbers,
 punctuation, and underscores. It lowercases before tokenization, ranks words by
@@ -35,8 +36,9 @@ limit of 1–10. Configuration can reduce the input ceiling; unsupported modes f
 closed. Boolean values do not count as integers. Contracts are immutable and do
 not coerce input. The service revalidates requests and provider results, checks
 request-specific output bounds, and rejects evidence inconsistent with its
-deterministic configuration. Local-runtime and live-cloud labels exist solely
-to distinguish future evidence; neither mode is implemented or authorized here.
+configured mode. Offline deterministic is the default. Explicit opt-in live
+BYOK execution (Step 443, `live-provider` evidence) is described in
+[LIVE_BYOK.md](docs/LIVE_BYOK.md); genuine live acceptance is still pending.
 
 The asynchronous `InferenceRuntime` protocol supports trusted provider injection
 without HTTP or UI imports. Execution is one bounded deterministic pass, with no
@@ -58,9 +60,9 @@ deployment, rollback, or infrastructure authority.
 Run the gates sequentially, stopping at the first failure:
 
 ```powershell
-.venv/Scripts/ruff.exe check .
-.venv/Scripts/python.exe -m pytest
-.venv/Scripts/python.exe -m compileall src tests
+uv run --locked --group reviewer python -m ruff check .
+uv run --locked --group reviewer python -m pytest
+uv run --locked --group reviewer python -m compileall -q src tests scripts ui
 ```
 
 See [Story 10.2 evidence](docs/STORY_10_2.md) for current verification and scope.
@@ -232,7 +234,7 @@ Existing application bounds remain unchanged. They currently use trusted typed
 factory configuration, not application environment variables; this story adds
 no environment parser. Uvicorn's existing runtime environment settings remain
 available via `docker run --env` where not overridden by explicit CLI options.
-Future live credentials must be injected at runtime; no live provider is enabled.
+The API container is deterministic-only: it enables no live provider and takes no keys.
 
 Run explicit integration acceptance separately from ordinary pytest:
 
@@ -325,16 +327,18 @@ own business state or grant infrastructure authority. This is a local applicatio
 exercise, not an HTTP/container health probe. Worker readiness is observed during
 the exercise; workers are intentionally closed afterward.
 
-Streamlit 1.66.0 is locked in the optional `reviewer` dependency group. Install it
-explicitly for UI tests. The production Docker build still uses `--no-dev` with
-no reviewer group, so it installs only the existing FastAPI dependencies.
+The `reviewer` dependency group includes Streamlit 1.66.0 and the provider
+SDKs for the console and its tests. The FastAPI Docker build uses `--no-dev`
+and installs the HTTP service dependencies.
 
 Run formal gates in order: `python -m ruff check .`, `python -m pytest`,
 `python -m compileall -q src tests scripts ui`, reviewer smoke, then Docker
 regression when packaging/source changes. See [Story 10.7](docs/STORY_10_7.md).
 Local deterministic UI evidence does not establish CI/CD, Azure Container Apps,
 Azure Monitor, production load balancing, distributed queue/cache, production
-traffic/SLA, live providers, or final C-026/C-027 completion. E-006 remains deferred.
+traffic/SLA, live providers, or final C-026/C-027 completion. E-006 was deferred
+at that story and is implemented, pending live acceptance, by Step 443
+([LIVE_BYOK.md](docs/LIVE_BYOK.md)).
 
 Story 10.9 M3 reconciliation: the Evidence & limits tab now also presents
 operator-supplied Azure acceptance evidence after fail-closed validation of the
@@ -456,7 +460,8 @@ post-rollback checks, one non-destructive incident exercise,
 session-scoped SLO captures, fresh readiness checklist, personal hosted
 console demonstration, cost/teardown disposition) is documented in
 [operational runbooks](docs/OPERATIONS.md). E-006 live-provider and BYOK
-functionality are explicitly deferred by human decision. Nothing here is
+functionality were deferred (not waived) at that chunk; see
+[LIVE_BYOK.md](docs/LIVE_BYOK.md) for the later implementation. Nothing here is
 live-cloud evidence; Chunk S11-C01 completion additionally requires
 successful live deployment, provenance, operational exercises, independent
 live-evidence acceptance and the personal human demonstration of the

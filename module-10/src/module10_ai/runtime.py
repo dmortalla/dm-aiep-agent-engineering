@@ -27,6 +27,12 @@ class InferenceRuntime(Protocol):
         ...
 
 
+def lexical_words(text: str) -> list[str]:
+    """Split lowercased text into maximal runs of Unicode alphabetic characters."""
+    return ["".join(group) for alphabetic, group in
+            groupby(text.lower(), key=str.isalpha) if alphabetic]
+
+
 class DeterministicRuntime:
     """No-network lexical analysis fixture; does not emulate a live model."""
 
@@ -45,8 +51,7 @@ class DeterministicRuntime:
         if type(request) is not InferenceRequest:
             raise ContractError("Runtime requires an InferenceRequest.")
         request.__post_init__()
-        words = ["".join(group) for alphabetic, group in
-                 groupby(request.text.lower(), key=str.isalpha) if alphabetic]
+        words = lexical_words(request.text)
         counts = Counter(words)
         keywords = tuple(sorted(counts, key=lambda word: (-counts[word], word))
                          [:request.keyword_limit])

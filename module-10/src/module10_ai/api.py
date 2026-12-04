@@ -51,6 +51,10 @@ def create_app(
     )
     if not isinstance(execution, InferenceService):
         raise ConfigurationError("Application requires InferenceService.")
+    # The HTTP boundary is unauthenticated and accepts no credentials; live BYOK
+    # is deliberately not exposed here, and its health/output contracts say so.
+    if execution.mode != "deterministic":
+        raise ConfigurationError("The HTTP application supports deterministic mode only.")
 
     observer = Telemetry() if telemetry is None else telemetry
     if type(observer) is not Telemetry:
@@ -71,7 +75,10 @@ def create_app(
     app = FastAPI(
         title="Module 10 deterministic inference",
         version="1.0.0",
-        description="Lexical fixture analysis. No live provider or deployment evidence.",
+        description=(
+            "Deterministic lexical fixture analysis only. Live BYOK execution is not exposed "
+            "over HTTP and this API accepts no provider credentials."
+        ),
         lifespan=lifespan,
         docs_url="/docs" if settings.docs_enabled else None,
         redoc_url=None,

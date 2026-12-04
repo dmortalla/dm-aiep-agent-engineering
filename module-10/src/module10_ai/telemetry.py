@@ -82,11 +82,21 @@ class Telemetry:
     retained. Counters saturate; invalid inputs are dropped and counted locally.
     """
 
-    def __init__(self, sink: Callable[[str], None] | None = logging_sink) -> None:
-        """Bind an optional trusted sink; None records metrics without emitting logs."""
+    def __init__(
+        self,
+        sink: Callable[[str], None] | None = logging_sink,
+        evidence: str = "local-deterministic",
+    ) -> None:
+        """Bind an optional trusted sink; None records metrics without emitting logs.
+
+        ``evidence`` is the fixed snapshot classification for this process-local run.
+        """
         if sink is not None and not callable(sink):
             raise TypeError("Telemetry sink must be callable or None.")
+        if evidence not in ("local-deterministic", "local-live-attempt", "local-mocked-provider"):
+            raise ValueError("Telemetry evidence classification is not allowlisted.")
         self._sink = sink
+        self._evidence = evidence
         self._lock = Lock()
         self._counts: dict[str, int] = {}
         self._durations: dict[str, dict[str, float | int]] = {}
@@ -181,7 +191,7 @@ class Telemetry:
         """Return detached bounded process-local aggregates, with no IDs or payloads."""
         with self._lock:
             return {
-                "evidence": "local-deterministic",
+                "evidence": self._evidence,
                 "counters": dict(self._counts),
                 "durations": {key: dict(value) for key, value in self._durations.items()},
                 "gauges": dict(self._gauges),

@@ -107,7 +107,8 @@ reviewer health request; the accepted five API acceptance requests and the
 M3 evidence schema are unchanged), the prepared module-specific
 validation-only GitHub Actions workflow (human persistence pending), and the
 15-step human-controlled live-acceptance runbook. E-006 live-provider and
-BYOK functionality are EXPLICITLY DEFERRED by human decision. See
+BYOK functionality were deferred (not waived) at that chunk and are implemented,
+pending live acceptance, by Step 443 ([LIVE_BYOK.md](LIVE_BYOK.md)). See
 [Story 10.10](STORY_10_10.md), [operational runbooks](OPERATIONS.md) and the
 [Azure workflow](AZURE_DEPLOYMENT.md). No live deployment, provenance,
 scaling, rollback, incident or SLO evidence exists yet; the personal hosted

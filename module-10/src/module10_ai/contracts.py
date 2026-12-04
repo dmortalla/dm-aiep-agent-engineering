@@ -15,11 +15,13 @@ class EvidenceClass(StrEnum):
     DETERMINISTIC = "deterministic"
     LOCAL_RUNTIME = "local-runtime"
     LIVE_CLOUD = "live-cloud"
+    LIVE_PROVIDER = "live-provider"
+    MOCKED_PROVIDER = "mocked-provider"
 
 
 @dataclass(frozen=True, slots=True)
 class InferenceRequest:
-    """Bounded text for deterministic lexical analysis, not live generation.
+    """Bounded text for deterministic or live keyword analysis.
 
     Args:
         text: Nonblank text of at most 4096 Unicode characters.
@@ -48,7 +50,7 @@ class InferenceResult:
 
     Args:
         word_count: Number of lexical words recognized.
-        keywords: Unique normalized words, ordered by frequency then alphabetically.
+        keywords: Unique normalized words in the selected runtime’s ranking.
         evidence: Actual execution classification.
 
     Raises:

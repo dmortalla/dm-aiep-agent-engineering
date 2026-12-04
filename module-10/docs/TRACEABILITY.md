@@ -220,3 +220,20 @@ Planned evidence is never represented as completed on these rows until the
 corresponding implementation, gates, and independent review have occurred.
 No Azure, signing, grant-issuance, or deployment evidence exists on any of
 these rows today.
+
+## Story 10.11 Step 443 — E-006 live BYOK (pending hosted and genuine live-provider acceptance)
+
+Supersedes the earlier "E-006 / BYOK explicitly deferred" row: that deferral was
+not a waiver.
+
+| Requirement | Implementation | Evidence boundary |
+|---|---|---|
+| E-005 | Offline deterministic remains the default; provider SDKs load only for a live runtime | `test_live.py`, existing deterministic suites |
+| E-006 | `live.py`, `RuntimeConfig(mode="live")`, `reviewer.live_exercise`, console live mode | Real SDKs against transport doubles only; **no genuine provider call has been made** |
+| E-007 | `EvidenceClass.LIVE_PROVIDER and EvidenceClass.MOCKED_PROVIDER`; `mocked-provider`/`none` report labels | Classification tests; hosted live evidence pending |
+| E-008, C-014 | Schema-exact selection of submitted words; no tools; sanitized failures | Adversarial output, credential and cache isolation tests |
+| C-005–C-007, C-011, C-012, C-013 (live path) | Existing queue, scoped cache keys, telemetry, deadlines, response and concurrency ceilings, zero retries | Deterministic and transport-double evidence; live latency and cost remain unmeasured |
+| E-003, ADR-001 | Console calls application services; HTTP API stays deterministic-only | API rejection tests; HTTP live exposure not implemented |
+
+Design, limits and the pending live runbook: [LIVE_BYOK.md](LIVE_BYOK.md).
+C-026/C-027 are unchanged and not closed by this work.

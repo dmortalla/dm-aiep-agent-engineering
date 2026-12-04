@@ -71,6 +71,10 @@ architectural decision changed.
 22. Public Python interfaces use type hints and appropriate Google-style docstrings.
 23. Exception handling belongs at genuine failure boundaries and must preserve actionable context.
 
+Live BYOK (E-006, ADR-003) runs from the console through the same application
+service, queue, cache and telemetry; the HTTP API stays deterministic-only. See
+[LIVE_BYOK.md](LIVE_BYOK.md).
+
 ## Reviewer Experience
 
 A reviewer must be able to exercise real system capabilities through Streamlit, observe actual backend results, distinguish deterministic evidence from live evidence, and understand the operational state without reading source code first.

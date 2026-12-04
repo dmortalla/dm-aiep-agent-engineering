@@ -6,11 +6,14 @@ import re
 from collections import deque
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import uuid4
 
-from module10_ai import InferenceRequest, InferenceService
-from module10_ai.errors import ContractError
+from module10_ai import InferenceRequest, InferenceService, RuntimeConfig
+from module10_ai.errors import ConfigurationError, ContractError, InferenceFailure
 from module10_ai.execution import JobTimeout, LocalExecution, QueueUnavailable
+from module10_ai.execution_config import ExecutionConfig
+from module10_ai.live import PROVIDER_TIMEOUT_SECONDS, PROVIDERS, LiveRuntime, ProviderFailure
 from module10_ai.telemetry import CORRELATION, Telemetry, correlation_id, failure_category
 
 ACCEPTANCE_SCHEMA_VERSION = 1
@@ -184,9 +187,91 @@ async def exercise(text: str, keyword_limit: int = 3,
     observer = Telemetry(records.append)
     execution = LocalExecution(InferenceService() if service is None else service,
                                telemetry=observer)
+    return await _run(execution, observer, records, {"evidence": "local-deterministic"},
+                      text, keyword_limit, deadline_seconds=12)
+
+
+async def live_exercise(
+    text: str,
+    keyword_limit: int,
+    *,
+    provider: str,
+    model: str,
+    api_key: str,
+    cost_accepted: bool,
+    transport: Any = None,
+) -> dict[str, object]:
+    """Run one billable provider job and one cached job under explicit opt-in.
+
+    The runtime, queue and cache exist only for this call, so no credential or
+    result is shared between users, sessions or runs. A failure is reported as a
+    failure; the deterministic runtime is never substituted.
+
+    Args:
+        text: Untrusted text, sent to the selected provider.
+        keyword_limit: Accepted keyword bound.
+        provider: Allowlisted provider identifier.
+        model: Allowlisted model identifier.
+        api_key: The caller's own key; never returned, logged or retained.
+        cost_accepted: Must be literally True to permit a billable call.
+        transport: Test-only HTTP double; its results are labeled mocked.
+
+    Returns:
+        Presentation data. ``evidence`` is ``live-provider`` only for a validated
+        answer from the real provider, ``mocked-provider`` with a double, and
+        ``none`` for every failure.
+    """
+    selected = PROVIDERS.get(provider) if type(provider) is str else None
+    allowed_model = (
+        type(model) is str and selected is not None
+        and model in {option.id for option in selected.models}
+    )
+    report: dict[str, object] = {
+        "evidence": "none", "mode": "live", "provider_calls": 0,
+        "provider": selected.id if selected is not None else None,
+        "model": model if allowed_model else None,
+    }
+    if cost_accepted is not True:
+        report["error"] = "Accept the provider charges for this run before executing."
+        return report
+    try:
+        runtime = LiveRuntime(provider, model, api_key, transport=transport)
+    except ProviderFailure as exc:
+        report["error"], report["failure_reason"] = str(exc), exc.reason
+        return report
+    except ConfigurationError:
+        report["error"] = "Select a supported provider and model."
+        return report
+    records: deque[str] = deque(maxlen=32)
+    attempt_evidence = "local-live-attempt" if transport is None else "local-mocked-provider"
+    observer = Telemetry(records.append, evidence=attempt_evidence)
+    execution = LocalExecution(
+        InferenceService(RuntimeConfig(mode="live"), runtime),
+        ExecutionConfig(max_workers=1, queue_capacity=1, cache_capacity=1,
+                        job_timeout_seconds=PROVIDER_TIMEOUT_SECONDS + 3),
+        telemetry=observer,
+    )
+    report = await _run(execution, observer, records, report, text, keyword_limit,
+                        deadline_seconds=PROVIDER_TIMEOUT_SECONDS + 5)
+    report["provider_calls"] = runtime.calls
+    if "runs" in report:
+        report["evidence"] = runtime.evidence.value
+    return report
+
+
+async def _run(
+    execution: LocalExecution,
+    observer: Telemetry,
+    records: deque[str],
+    report: dict[str, object],
+    text: str,
+    keyword_limit: int,
+    *,
+    deadline_seconds: float,
+) -> dict[str, object]:
+    """Submit the cold and warm jobs and always close the owned execution."""
     token = CORRELATION.set(correlation_id(uuid4().hex))
-    report: dict[str, object] = {"evidence": "local-deterministic"}
-    deadline = asyncio.timeout(12)
+    deadline = asyncio.timeout(deadline_seconds)
     try:
         request = InferenceRequest(text, keyword_limit)
         await execution.start()
@@ -213,6 +298,13 @@ async def exercise(text: str, keyword_limit: int = 3,
             report["error"] = "The local application could not complete this exercise."
     except QueueUnavailable:
         report["error"] = "Local execution capacity is unavailable. Try again."
+    except InferenceFailure as exc:
+        observer.event("application.failure", status="failure", category=failure_category(exc))
+        if isinstance(exc.__cause__, ProviderFailure):
+            report["error"] = str(exc.__cause__)
+            report["failure_reason"] = exc.__cause__.reason
+        else:
+            report["error"] = "The local application could not complete this exercise."
     except Exception as exc:
         # Genuine presentation boundary: retain only an accepted diagnostic category.
         observer.event("application.failure", status="failure", category=failure_category(exc))
