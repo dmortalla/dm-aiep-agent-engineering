@@ -1,5 +1,8 @@
 # Module 10 Traceability
 
+The [Step 444.1 evidence reconciliation](#step-4441-current-evidence) records
+the latest operational outcomes. Story sections retain their checkpoint scope.
+
 | Requirement | Planned Story | Planned Evidence |
 |---|---|---|
 | C-001, C-003, C-019, C-022 | 10.3 | FastAPI contract and acceptance tests |
@@ -237,3 +240,51 @@ not a waiver.
 
 Design, limits and the pending live runbook: [LIVE_BYOK.md](LIVE_BYOK.md).
 C-026/C-027 are unchanged and not closed by this work.
+
+## Step 444.1 current evidence
+
+The published Community Cloud console on `3a4a31f` demonstrated default
+OFFLINE operation and human-operated LIVE BYOK with OpenAI and Anthropic.
+Each hosted provider run reported one validated call and a cold miss followed
+by a warm hit. See [LIVE_BYOK.md](LIVE_BYOK.md).
+
+On December 4, 2026, the separate deterministic Azure FastAPI deployment
+exercised source `3a4a31fac32950bf53986ccdc1677528bd35e47b`, image index
+`sha256:120ad977fb7549dae1c841d4cf2fa7a1e4e80109f85d395b082885b223096ca4`,
+revision `m10-api-dm10ta17oct--0000011`. Local tested, registry and deployed
+identities agree. The native verifier passed eight checks, including correlated
+Azure Monitor receipt. The bounded workload returned 5,600 HTTP 200 responses
+with no transport errors or retries and a 62 ms client p95. Six scale samples
+showed two replicas. The logged successful completions were 3,333 and 2,155
+during overlapping service intervals. The logged count is 112 lower than the
+client success count (2.0%). The cause is undetermined and these aggregate
+figures do not establish request-by-request correspondence. The two observed
+replicas independently establish load distribution.
+
+| Requirement | Current disposition and evidence boundary |
+|---|---|
+| C-001, C-019, C-022 | FastAPI HTTP contract and readiness/liveness tests, checked local Docker API, deployed deterministic Azure API with HTTPS inference and bounded rejection. |
+| C-002, C-020, C-023 | API and reviewer Docker units and native acceptance contracts. Historical images and the exercised API image are preserved by digest. |
+| C-003, C-004, C-024 | Digest-bound Azure deployment, restricted ingress, managed identity, health, revision and horizontal scaling evidence. |
+| C-005, C-006, C-007 | Bounded asynchronous workers, process-local queue and TTL cache, failure-path and cold/warm tests, hosted cold/warm evidence. |
+| C-008, C-009 | Accepted for the bounded two-replica Azure exercise. Client latency and replica event counts support different claims. |
+| C-010, C-021 | Fail-fast build and container gates, hosted GitHub validation for `3a4a31f`, and a human-controlled digest-bound Azure publication and deployment lab. |
+| C-011, C-025 | Structured operational events and genuine correlated Azure Monitor receipt. The standalone console displays local events. |
+| C-012 | Bounded workload and live-provider cost controls, small Azure footprint, recorded cost review, suspended applications and teardown procedure. Final billing remains separate. |
+| C-013, C-014 | Health and graceful shutdown, bounded admission, fail-closed contracts, protected credentials and least-privilege Azure configuration. Security acceptance of any new release depends on its candidate checks. |
+| C-015 | Deployment-readiness register and operator preflight, ARM validation, digest and native acceptance evidence for the exercised deployment. |
+| C-016 | Tested incident classification plus operator guidance based on actual signals. |
+| C-017 | Validated rollback strategy with verified digest and post-rollback checks. The latest run preserved a restore target and did not invoke rollback. |
+| C-018 | Measured bounded latency and receipt plus proposed service objectives and operational limitations. |
+| C-026 | Historical production-ready deterministic API deployment is supported within the exercised application, configuration and time window. Azure reviewer and standalone hosted BYOK evidence refer to separate deployment units. Final release acceptance applies to the final candidate. |
+| C-027 | Accepted as a horizontally scalable backend within the bounded Azure exercise, with per-process queue/cache semantics. |
+
+Latest recorded Azure disposition was API scaled to zero and reviewer stopped
+on December 4, 2026. This does not establish current live resource state.
+The standalone Streamlit service has no dependency on those Azure applications.
+Operator-controlled Azure deletion and verification, publication of the local
+candidate, and final human release acceptance remain separate obligations.
+
+RE-001 retains structural validation. The human deferred RE-002 through RE-007.
+Those stages are unimplemented and unsatisfied, and they no longer block release
+or Azure disposition. RE-008 retains its existing protected trust boundary.

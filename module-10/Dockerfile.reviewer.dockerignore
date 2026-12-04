@@ -9,5 +9,7 @@
 !src/module10_ai/*.py
 !ui/
 !ui/app.py
+!ui/.streamlit/
+!ui/.streamlit/config.toml
 # Re-excluded after the includes: last matching pattern wins.
 **/__pycache__

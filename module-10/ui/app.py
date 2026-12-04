@@ -23,19 +23,65 @@ from module10_ai.reviewer import cloud_evidence_report, exercise, live_exercise 
 HOSTED = os.environ.get("MODULE10_HOSTED", "") == "1"
 OFFLINE_MODE = "Offline deterministic"
 LIVE_MODE = "Live BYOK (your API key)"
+APP_TITLE = "Enterprise AI Performance & Operations Console"
+DEFAULT_TEXT = "Beta alpha beta gamma"
+DEFAULT_LIMIT = 3
+TECHNOLOGIES = ("FastAPI", "Docker", "Azure Container Apps", "Azure Monitor", "GitHub Actions",
+                "Streamlit", "OpenAI", "Anthropic")
+# Approved presentation. Base colors live in .streamlit/config.toml; this covers only
+# what the theme cannot express. Static markup: no user or provider data enters it.
+STYLE = """<style>
+.m10-eyebrow {color:#A3B8D0; font-size:0.8rem; font-weight:600; letter-spacing:0.08em;
+  text-transform:uppercase; margin:0}
+.m10-byline {color:#C5CBD5; font-size:1.05rem; line-height:1.6; max-width:52rem; margin:0}
+.m10-label {color:#A3B8D0; font-size:0.75rem; font-weight:600; letter-spacing:0.08em;
+  text-transform:uppercase; margin:0 0 0.5rem 0}
+.m10-tech {border-top:1px solid #303640; border-bottom:1px solid #303640; padding:0.75rem 0}
+.m10-chips {display:flex; flex-wrap:wrap; gap:0.5rem; list-style:none;
+  margin:0 !important; padding:0 !important}
+.m10-chips li {background:#202632; color:#E0E6F0; border:1px solid #303640; border-radius:999px;
+  font-size:0.85rem; padding:0.2rem 0.75rem; margin:0 !important}
+[data-testid="stForm"] {background:#1A1D25; border-color:#303640; border-radius:0.75rem}
+</style>"""
+
+
+def form_key(name: str) -> str:
+    """Identify the active form and inputs, remounting drafts on Reset."""
+    return f"{name}_reset" if st.session_state.get("form_reset_slot", False) else name
 
 
 def take_credential() -> None:
     """Move the submitted key out of widget state and reset the per-run consent."""
-    st.session_state.pending_key = st.session_state.get("live_key", "")
-    st.session_state.pending_consent = st.session_state.get("live_consent", False)
+    st.session_state.pending_key = st.session_state.get(form_key("live_key"), "")
+    st.session_state.pending_consent = st.session_state.get(form_key("live_consent"), False)
     clear_credential()
 
 
 def clear_credential() -> None:
     """Drop a typed key so it can never be sent to a newly selected provider."""
-    st.session_state.live_key = ""
-    st.session_state.live_consent = False
+    st.session_state[form_key("live_key")] = ""
+    st.session_state[form_key("live_consent")] = False
+
+
+def reset_console() -> None:
+    """Return inputs, results and telemetry to their initial state without executing.
+
+    The execution mode and provider/model selection are kept. Change the form
+    and widget identities so Streamlit discards pending browser-side drafts.
+    """
+    for name in ("offline_text", "offline_limit", "live_text", "live_limit",
+                 "live_key", "live_consent"):
+        st.session_state.pop(form_key(name), None)
+    st.session_state.form_reset_slot = not st.session_state.get("form_reset_slot", False)
+    for name in ("pending_key", "pending_consent", "report", "live_report", "cloud_evidence"):
+        st.session_state.pop(name, None)
+    st.session_state.evidence_path = ""
+
+
+def render_reset() -> None:
+    """Clear the console without submitting either form's pending values."""
+    st.button("Reset", on_click=reset_console,
+              help="Clear inputs, results, key and consent. No provider call.")
 
 
 def render_runs(report: dict) -> None:
@@ -52,9 +98,16 @@ def render_runs(report: dict) -> None:
             st.text(", ".join(run["result"]["keywords"]))
 
 
-st.set_page_config(page_title="Module 10 · Production-system Console",
+st.set_page_config(page_title=f"Module 10 · {APP_TITLE}",
                    page_icon=":material/monitoring:", layout="wide")
-st.title("Production-system Console")
+st.html(STYLE)
+st.html('<p class="m10-eyebrow">Module 10 · Deployment &amp; Production AI Systems</p>')
+st.title(APP_TITLE)
+st.html('<p class="m10-byline">Deploy, execute, scale and monitor AI workloads through bounded '
+        'asynchronous processing, intelligent caching, live model inference and production '
+        'observability.</p>')
+st.html('<div class="m10-tech"><p class="m10-label">Module technologies</p><ul class="m10-chips">'
+        + "".join(f"<li>{name}</li>" for name in TECHNOLOGIES) + "</ul></div>")
 mode = st.radio("Execution mode", [OFFLINE_MODE, LIVE_MODE], horizontal=True, key="mode",
                 on_change=clear_credential)
 api_key = st.session_state.pop("pending_key", None)
@@ -72,8 +125,8 @@ st.caption("MODULE 10  /  "
            + ("HOSTED CONSOLE — INFRASTRUCTURE COSTS MAY APPLY" if HOSTED else
               "LOCAL CONSOLE — NO CLOUD COST"))
 st.info("Exercise bounded AI execution, caching and telemetry. Offline deterministic mode is "
-        "the default; live AI runs only when you select it and supply your own key. Azure cloud "
-        "acceptance appears only from explicitly supplied, independently verified evidence.")
+        "the default; live AI runs only when you select it and supply your own key. See "
+        "Evidence & limits for the recorded hosted and Azure exercises.")
 
 with st.expander("System path & review guide", expanded=True):
     st.write("Reviewer → application service → bounded async queue → TTL cache → "
@@ -89,11 +142,13 @@ st.session_state.setdefault("report", None)
 st.session_state.setdefault("live_report", None)
 with demo:
     if not LIVE:
-        with st.form("inference"):
-            text = st.text_area("Text to analyze", "Beta alpha beta gamma", max_chars=4096,
+        with st.form(form_key("inference"), enter_to_submit=False):
+            text = st.text_area("Text to analyze", value=DEFAULT_TEXT, max_chars=4096,
+                                key=form_key("offline_text"),
                                 help="Local lexical analysis. Do not enter sensitive data.")
-            limit = st.slider("Keyword limit", 1, 10, 3)
+            limit = st.slider("Keyword limit", 1, 10, DEFAULT_LIMIT, key=form_key("offline_limit"))
             submitted = st.form_submit_button("Run cold + warm jobs", type="primary")
+        render_reset()
         st.caption("Each click creates one isolated queue/cache, runs exactly two sequential "
                    "jobs, and closes all workers. Widget reruns only redisplay the last report.")
         if submitted:
@@ -110,9 +165,10 @@ with demo:
                            "is measured by backend counters; no speedup or SLA is implied.")
     else:
         st.warning(
-            "Live runs are billed by the provider to your key. Your text and key leave this "
-            "browser: the key goes to this app's server, is used from memory for one run and is "
-            "sent only to the selected provider. It is not written to files, logs or caches. "
+            "Live runs are billed by the provider to your key. When you select Run live inference, "
+            "your text and key go to this app's server. The key is used from memory for one "
+            "run and sent only to the selected provider. It is not written to files, logs or "
+            "caches. "
             "Use a restricted, spend-limited key you can revoke, and no sensitive text.")
         provider = st.selectbox("Provider", list(PROVIDERS), key="live_provider",
                                 format_func=lambda name: PROVIDERS[name].label,
@@ -125,16 +181,17 @@ with demo:
                    f"\\${chosen.output_price:g} output (may change; the provider bill governs). "
                    f"One call per run, no retries, at most {MAX_OUTPUT_TOKENS} output tokens, "
                    f"{PROVIDER_TIMEOUT_SECONDS:g} s time limit.")
-        with st.form("live"):
-            text = st.text_area("Text to analyze", "Beta alpha beta gamma", max_chars=4096,
-                                key="live_text", help="Sent to the selected provider.")
-            limit = st.slider("Keyword limit", 1, 10, 3, key="live_limit")
-            st.text_input("Provider API key", type="password", key="live_key",
+        with st.form(form_key("live"), enter_to_submit=False):
+            text = st.text_area("Text to analyze", value=DEFAULT_TEXT, max_chars=4096,
+                                key=form_key("live_text"), help="Sent to the selected provider.")
+            limit = st.slider("Keyword limit", 1, 10, DEFAULT_LIMIT, key=form_key("live_limit"))
+            st.text_input("Provider API key", type="password", key=form_key("live_key"),
                           autocomplete="off", max_chars=512,
                           help="Cleared from this field as soon as you submit.")
-            st.checkbox("I accept the provider charges for this one run", key="live_consent")
-            st.form_submit_button("Run live inference", type="primary",
-                                  on_click=take_credential)
+            st.checkbox("I accept the provider charges for this one run",
+                        key=form_key("live_consent"))
+            st.form_submit_button("Run live inference", type="primary", on_click=take_credential)
+        render_reset()
         if api_key is not None:
             st.session_state.live_report = None
             try:
@@ -190,7 +247,7 @@ with evidence:
     st.subheader("Execution modes")
     st.write("Offline deterministic (default): no keys, no AI-provider charges. Live BYOK "
              "(opt-in): real provider call with your key; only a validated answer is labeled "
-             "live-provider. Hosted live acceptance is not recorded here and is not claimed.")
+             "live-provider. The hosted exercise history below identifies the published revision.")
     st.subheader("Verified locally")
     st.write("FastAPI service · deterministic AI runtime · bounded queue/concurrency · TTL cache · "
              "Docker deployment unit · provider-neutral telemetry · Streamlit reviewer console")
@@ -214,7 +271,7 @@ with evidence:
                    "deployments. An existing file is not acceptance until it validates.")
         st.session_state.setdefault("cloud_evidence", None)
         evidence_path = st.text_input(
-            "Exact acceptance artifact path",
+            "Exact acceptance artifact path", key="evidence_path",
             help="Full path to the verifier-written module10-azure-acceptance JSON file. "
                  "Single exact file only; no directory browsing.")
         if st.button("Load acceptance evidence"):
@@ -249,25 +306,21 @@ with evidence:
         st.info("No cloud acceptance evidence loaded. The deterministic demonstration above "
                 "is reproducible with the form in 'Run an exercise'; no Azure artifact is "
                 "involved in it.")
-    st.subheader("Deferred / not yet verified")
-    if cloud and cloud["status"] == "verified":
-        st.caption("Cloud acceptance above is operator-supplied point-in-time evidence; "
-                   "this console still runs the local deterministic path by default.")
-    else:
-        st.warning(
-            "No independently verified Azure acceptance artifact is loaded in this "
-            "console instance, so no current cloud deployment state is asserted here. "
-            "Azure Container Apps and Azure Monitor remain the accepted deployment and "
-            "telemetry targets, and recorded operational history exists separately from "
-            "this console: it executes the local deterministic path, does not query the "
-            "separate deployed FastAPI service, and its telemetry is local, not Azure "
-            "Monitor.")
-    st.write("CI/CD · production load balancing · distributed queue/cache · production traffic · "
-             "SLA attainment · independent hosted live-provider acceptance · "
-             "final production deployment acceptance")
-    st.caption("E-006 live BYOK is implemented in this console and awaits hosted verification "
-               "and the personal human demonstration. C-026/C-027 final deliverables remain "
-               "deferred. Local results do not prove production readiness.")
+    st.subheader("Hosted console and Azure exercise history")
+    st.write("The standalone Streamlit console runs offline by default. On published revision "
+             "3a4a31f, the human operator completed hosted LIVE BYOK exercises with OpenAI "
+             "gpt-6-luna and Anthropic claude-haiku-5-5. Each used one provider call, followed "
+             "by a warm cache hit.")
+    st.write("The separate deterministic FastAPI image from 3a4a31f passed all eight native "
+             "Azure checks on December 4, 2026, including Azure Monitor receipt. The bounded "
+             "load exercise returned 5,600 successful client responses with 62 ms p95. Two "
+             "replicas logged 5,488 successful completions. The difference of 112 has no "
+             "established cause. Queue and cache state are process-local.")
+    st.caption("After the exercise, the Azure API scaled to zero and the Azure reviewer "
+               "stopped. This standalone console uses local telemetry and has no connection "
+               "to those applications. The exercise establishes point-in-time behavior.")
+    st.caption("Recovery requirements RE-002 through RE-007 were deferred by the human "
+               "operator. Final release and Azure teardown require separate acceptance.")
 
 # Required exact attribution, rendered at the bottom of the application outside
 # all tab-specific content, in both local and hosted modes.

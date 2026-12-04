@@ -13,17 +13,25 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8.3,<9", "ruff>=0.11,<1", "httpx>=0.28,<1"]
+dev = ["pytest>=9.0.3,<10", "ruff>=0.11,<1", "httpx>=0.28,<1"]
 reviewer = [
     "anthropic>=1,<2",
+    "certifi>=2026.10.18",
     "httpx>=0.28,<1",
     "httpx2>=2.17,<3",
     "openai>=2,<3",
-    "streamlit>=1.57,<2",
+    "pillow>=13,<14",
+    "streamlit>=1.68,<2",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/module10_ai"]
+
+[tool.uv]
+constraint-dependencies = [
+    # The locked FastAPI telemetry adapter uses the pre-1.46 logging signature.
+    "opentelemetry-api>=1.45.2,<1.46",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

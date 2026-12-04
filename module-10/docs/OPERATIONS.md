@@ -100,8 +100,9 @@ resolved is rejected as contradictory.
 
 Human rollback execution (activate/redeploy the previous accepted revision)
 remains an operator action under the accepted promotion contract, with the
-post-rollback checks re-running the accepted verifier contracts. NO rollback
-has been executed or verified; the plan validator does not change that.
+post-rollback checks re-running the accepted verifier contracts. This validator
+checks plan conformance. The December 4 scaling exercise preserved a verified
+restore target and finished without invoking it.
 
 ## 4. SLO register (C-018) and cost register (C-012 share)
 
@@ -221,9 +222,18 @@ and (4) malformed and oversized evidence files, which are reported with the
 `malformed` status token rather than `missing`. Simulated checks are OFFLINE
 DETERMINISTIC evidence; they are not live-cloud evidence.
 
-Preserved verified limitations: M2 point-in-time Azure acceptance 8/8;
-tested-source/cloud-image provenance UNRESOLVED; actual rollback execution
-NOT VERIFIED; C-026/C-027 DEFERRED to Story 10.11; full Module 10 completion
-NOT ESTABLISHED; live operational exercises (incident drills against the
-deployed app, rollback execution, live SLO attainment) require fresh explicit
-human authorization and an existing cloud footprint.
+At the Story 10.10 checkpoint, M2 point-in-time Azure acceptance passed eight
+checks. Tested-source provenance, rollback execution evidence and deliverable
+acceptance remained open. See the later operational evidence below for the
+December 4 outcomes. Live operational exercises require fresh explicit human
+authorization and an existing cloud footprint.
+
+## Step 444.1 operational evidence
+
+The [current evidence reconciliation](TRACEABILITY.md#step-4441-current-evidence)
+records the December 4, 2026 deployment identity, native Azure checks, measured
+load distribution and telemetry gap. The results supersede earlier open
+provenance and scale findings for the exercised API revision. The Azure API
+scaled to zero after the run and the reviewer stopped. The rollback runbook
+remains operator-controlled. RE-002 through RE-007 are human-deferred.
+Final release and Azure teardown require separate human authorization.

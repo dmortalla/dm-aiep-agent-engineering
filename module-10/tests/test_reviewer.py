@@ -25,7 +25,7 @@ IMAGE = "m10acrtestqa.azurecr.io/module10-ai@sha256:" + "a" * 64
 REVISION = "m10-api-testqa--0000001"
 ATTRIBUTION = ("Developed from Techademy AI Engineering program requirements. "
                "Independent implementation, engineering enhancements, and deployment.")
-PAGE_TITLE = "Module 10 · Production-system Console"
+PAGE_TITLE = "Module 10 · Enterprise AI Performance & Operations Console"
 
 
 def write_evidence(directory: Path, payload: object, name: str = "acceptance.json") -> str:
@@ -137,7 +137,7 @@ def test_ui_workflow() -> None:
                             default_timeout=60).run()
     assert not app.exception
     assert len(app.tabs) == 3
-    assert any(item.value == "Production-system Console" for item in app.title)
+    assert any(item.value == "Enterprise AI Performance & Operations Console" for item in app.title)
     assert any("DETERMINISTIC EXECUTION — NO AI-PROVIDER KEYS" in item.value
                and "LOCAL CONSOLE — NO CLOUD COST" in item.value
                for item in app.caption)
@@ -153,9 +153,8 @@ def test_ui_workflow() -> None:
     assert app.session_state.report == first
     assert not app.exception
     assert any("not connected" in item.value for item in app.warning)
-    assert any("no current cloud deployment state is asserted" in item.value
-               for item in app.warning)
-    assert not any("is not deployed" in item.value for item in app.warning)
+    assert any("5,600 successful client responses" in item.value for item in app.markdown)
+    assert any("scaled to zero" in item.value for item in app.caption)
     app.text_area[0].set_value("   ")
     app.button[0].click().run()
     assert app.error
@@ -323,7 +322,8 @@ def test_ui_hosted_mode_disables_server_path_evidence(monkeypatch: pytest.Monkey
     app = AppTest.from_file(str(Path(__file__).parents[1] / "ui/app.py"),
                             default_timeout=30).run()
     assert not app.exception
-    assert len(app.button) == 1  # Only the deterministic exercise form remains.
+    # Only the deterministic exercise and its reset remain.
+    assert [item.label for item in app.button] == ["Run cold + warm jobs", "Reset"]
     assert len(app.text_input) == 0
     assert any("unavailable in the hosted" in item.value for item in app.info)
     assert any("DETERMINISTIC EXECUTION — NO AI-PROVIDER KEYS" in item.value
@@ -346,7 +346,8 @@ def test_ui_local_mode_keeps_evidence_path(monkeypatch: pytest.MonkeyPatch) -> N
     app = AppTest.from_file(str(Path(__file__).parents[1] / "ui/app.py"),
                             default_timeout=30).run()
     assert not app.exception
-    assert len(app.button) == 2 and len(app.text_input) == 1
+    assert len(app.button) == 3 and len(app.text_input) == 1
+    assert app.button[2].label == "Load acceptance evidence"
 
 
 def test_ui_cloud_evidence_workflow(tmp_path: Path) -> None:
@@ -356,17 +357,18 @@ def test_ui_cloud_evidence_workflow(tmp_path: Path) -> None:
     app = AppTest.from_file(str(Path(__file__).parents[1] / "ui/app.py"),
                             default_timeout=30).run()
     assert not app.exception
-    assert len(app.button) == 2
-    app.button[1].click().run()
+    assert len(app.button) == 3
+    assert app.button[2].label == "Load acceptance evidence"
+    app.button[2].click().run()
     assert not app.exception
     artifact = write_evidence(tmp_path, accepted_payload())
     app.text_input[0].set_value(artifact)
-    app.button[1].click().run()
+    app.button[2].click().run()
     assert not app.exception
     assert app.success
     assert any("deployment_authorized=false" in item.value for item in app.caption)
     (tmp_path / "acceptance.json").write_text("{broken", encoding="utf-8")
-    app.button[1].click().run()
+    app.button[2].click().run()
     assert app.error
     assert not app.exception
 

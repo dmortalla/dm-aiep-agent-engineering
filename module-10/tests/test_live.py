@@ -653,3 +653,49 @@ def test_sdk_loads_only_for_live_and_before_the_deadline(provider: str) -> None:
     )
     subprocess.run([sys.executable, "-I", "-c", code], check=True, capture_output=True,
                    timeout=300)
+
+
+def reset_button(app):
+    """Return the console's reset control."""
+    return next(item for item in app.button if item.label == "Reset")
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_reset_clears_state_keeps_selection_and_calls_nothing(monkeypatch, live):
+    """Reset restores inputs and drops results without running anything."""
+    from streamlit.testing.v1 import AppTest
+
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("reset must not execute")
+
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "ui" / "app.py"),
+                            default_timeout=30).run()
+    if live:
+        app.radio(key="mode").set_value("Live BYOK (your API key)").run()
+        app.selectbox(key="live_provider").set_value("openai").run()
+        app.selectbox(key="live_model_openai").set_value("gpt-6.1-terra").run()
+    else:
+        app.button[0].click().run()
+        assert app.session_state["report"]
+    monkeypatch.setattr("module10_ai.reviewer.live_exercise", forbidden)
+    monkeypatch.setattr("module10_ai.reviewer.exercise", forbidden)
+    prefix = "live" if live else "offline"
+    app.text_area(key=f"{prefix}_text").set_value("private words")
+    app.slider(key=f"{prefix}_limit").set_value(7)
+    if live:
+        app.text_input(key="live_key").set_value("sk-SECRET-SENTINEL-reset")
+        app.checkbox(key="live_consent").set_value(True)
+    reset = reset_button(app)
+    assert not reset.proto.is_form_submitter
+    reset.click().run()
+    assert not app.exception
+    assert app.text_area(key=f"{prefix}_text_reset").value == "Beta alpha beta gamma"
+    assert app.slider(key=f"{prefix}_limit_reset").value == 3
+    assert app.session_state["report"] is None and app.session_state["live_report"] is None
+    assert not app.metric and not app.dataframe
+    if live:
+        assert app.radio(key="mode").value == "Live BYOK (your API key)"
+        assert app.selectbox(key="live_provider").value == "openai"
+        assert app.selectbox(key="live_model_openai").value == "gpt-6.1-terra"
+        assert app.text_input(key="live_key_reset").value == ""
+        assert not app.checkbox(key="live_consent_reset").value

@@ -1,4 +1,4 @@
-# Module 10 deterministic inference service — Stories 10.2–10.9
+# Module 10 deployment and production AI systems
 
 This standalone Python 3.12 package supplies a framework-independent inference
 core and a FastAPI HTTP boundary. Deterministic inference performs no external
@@ -38,7 +38,11 @@ not coerce input. The service revalidates requests and provider results, checks
 request-specific output bounds, and rejects evidence inconsistent with its
 configured mode. Offline deterministic is the default. Explicit opt-in live
 BYOK execution (Step 443, `live-provider` evidence) is described in
-[LIVE_BYOK.md](docs/LIVE_BYOK.md); genuine live acceptance is still pending.
+[LIVE_BYOK.md](docs/LIVE_BYOK.md). The human operator completed both hosted
+provider exercises on published revision `3a4a31f`. The
+[Step 444.1 reconciliation](docs/TRACEABILITY.md#step-4441-current-evidence)
+records the separate Azure exercise, recovery deferrals and release obligations.
+The story sections below describe historical checkpoints.
 
 The asynchronous `InferenceRuntime` protocol supports trusted provider injection
 without HTTP or UI imports. Execution is one bounded deterministic pass, with no
@@ -327,7 +331,7 @@ own business state or grant infrastructure authority. This is a local applicatio
 exercise, not an HTTP/container health probe. Worker readiness is observed during
 the exercise; workers are intentionally closed afterward.
 
-The `reviewer` dependency group includes Streamlit 1.66.0 and the provider
+The `reviewer` dependency group includes Streamlit and the provider
 SDKs for the console and its tests. The FastAPI Docker build uses `--no-dev`
 and installs the HTTP service dependencies.
 

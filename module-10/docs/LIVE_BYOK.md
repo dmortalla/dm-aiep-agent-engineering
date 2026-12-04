@@ -1,8 +1,8 @@
 # E-006 Live BYOK execution
 
-Status: implemented. Automated provider tests use transport doubles. Genuine
-live-provider execution, hosted acceptance and the personal human demonstration
-remain **pending**.
+The human operator completed the personal demonstration and both genuine hosted
+LIVE BYOK exercises on published revision `3a4a31f`. Automated provider tests
+continue to use transport doubles.
 
 ## History
 
@@ -58,18 +58,20 @@ would need a separate human architecture and security decision.
 The user's provider account is billed. Listed prices are disclosure estimates; the
 provider invoice governs. A timed-out or rejected-output call may still be billed.
 
-## Live verification still required (human, paid)
+## Hosted operational evidence
 
-1. Deploy the reviewed candidate to the standalone Community Cloud app with
-   Python 3.12 and MODULE10_HOSTED set to 1. Confirm hosted mode disables
-   operator-supplied filesystem paths.
-2. Confirm the dependency install log and that offline mode gives 4 words,
-   beta/alpha/gamma, miss then hit.
-3. With a restricted, spend-limited key, run one live inference per provider to be
-   claimed. Expect `live-provider` evidence, one provider call, warm cache hit.
-4. Submit once with an invalid key; expect a rejection and no result.
-5. Confirm the field is empty after each run, a second private window shows no
-   result or key, and the platform logs contain no key. Revoke the key.
-6. Record provider, model, UTC time and outcome without the key.
+On `3a4a31f`, the operator exercised OpenAI `gpt-6-luna` and Anthropic
+`claude-haiku-5-5`. Each recorded one validated provider call, a cold cache miss
+and a warm hit. The key field and per-run consent cleared after submission. The
+retained application log was checked for credential and provider diagnostics.
+The records cover the human demonstration and the visible application log.
+Hosted cross-session and invalid-key behavior were not exercised.
 
-The Azure reviewer image predates this change and is not rebuilt or redeployed by it.
+The local release candidate uses a Reset control outside the inference form.
+Run live inference submits the credential and consent. Reset clears drafts and
+reports, retaining the selected mode, provider and model.
+
+The historical Azure reviewer image predates LIVE BYOK. The standalone
+Community Cloud console executes the application service in its own process.
+Future authorized publication can be verified with an offline run and synthetic
+credential checks.
