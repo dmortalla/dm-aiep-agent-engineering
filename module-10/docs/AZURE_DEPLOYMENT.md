@@ -208,6 +208,42 @@ Neither phase creates AKS, VM, database, Redis, Service Bus, GPU, private networ
 or gateway. Do not use Complete mode. Partial deployment still needs inventory
 review and teardown; a failed command does not mean zero incurred cost.
 
+## Reviewer console unit — approved two-unit deployment
+
+The approved S11-C01 amendment deploys a SECOND Container App that hosts the
+accepted Streamlit reviewer console. The same incremental app-phase template
+now renders both units (`arm_template(config, digest, reviewer_digest)`):
+the existing `m10-api-<suffix>` API unit is byte-unchanged, and the new
+`m10-ui-<suffix>` reviewer unit reuses the same environment, registry,
+workspace and registry-scoped pull identity with no new privileges. The
+reviewer unit: 0.5 CPU / 1 GiB, one replica minimum and maximum (personal
+demonstration window; scale-to-zero afterwards is a later human cost
+decision), digest-bound image
+`<registry>.azurecr.io/module10-ai-reviewer@sha256:<digest>`, Streamlit
+headless on port 8501 with `/_stcore/health` probes, approved HTTP ingress
+transport (which carries Streamlit's WebSocket traffic), HTTPS-only
+external access restricted to the same reviewer /32, no secrets, no
+environment or command overrides, and `MODULE10_HOSTED=1` so the hosted
+console DISABLES the operator-supplied server-path evidence section (a
+hosted server must not read server filesystem paths supplied through the
+browser; every other console capability works, and evidence loading
+remains a local-console capability).
+
+The reviewer image is built from `Dockerfile.reviewer` (locked reviewer
+dependency group, non-root UID 10001, read-only runtime) and published like
+the API image with the repository name `module10-ai-reviewer` and its own
+reviewed manifest digest (`--reviewer-digest`). One incremental
+`az deployment group create` of the app phase creates/updates both units;
+the verifier (`--verify-cloud`) now collects and validates both apps, both
+manifest digests and both revision sets, runs the five accepted API
+HTTPS acceptance requests unchanged, and adds ONE bounded reviewer
+health request (`/_stcore/health` must answer 200 `ok`) before the
+Monitor receipt gate. `cloud_evidence()` output and its accepted M3
+schema are unchanged; reviewer acceptance is recorded in the live session
+record, not in that artifact. The hosted console still performs no Azure
+CLI, network or deployment call and grants no authority; the human must
+personally interact with the hosted console before acceptance closes.
+
 ## Human verification and reviewer evidence
 
 Run from the permitted reviewer egress IP. Verify the app is stable and ready;
@@ -218,6 +254,9 @@ gate accepts Healthy/Running and Healthy/ScaledToZero: a scaled-to-zero idle
 state is a legitimate result of the approved minReplicas == 0 deployment
 contract and is validated as such, so no warm-up is required for the verifier
 itself; warm-up guidance applies only to the interactive health request below.
+The operator's interactive warm-up probe is a separate human-run mechanism: its
+30-second `TimeoutSec` is independent of the verifier's 60-second per-request
+complete-call deadline and does not bound the verifier.
 A bounded human warm-up, if needed:
 
 ```powershell
@@ -230,6 +269,9 @@ Invoke-WebRequest -Uri "https://$fqdn/health/ready" -TimeoutSec 30 -MaximumRetry
 Use this PowerShell 7 procedure from the Module 10 directory. Enter the intended
 subscription from the independently human-reviewed account record, never from
 Azure output, resource IDs, model output, saved input files or an unchecked CLI default.
+The verifier consumes each acceptance response as raw, undecoded bytes: a
+`Content-Encoding`-compressed response is not automatically decompressed and
+will fail closed during JSON validation rather than being expanded in memory.
 The parent creates the private child pipe and closes it after one UUID line.
 Replace UNIQUE with a new evidence filename before execution.
 
@@ -242,6 +284,7 @@ try {
     $start.FileName = (Resolve-Path '.venv/Scripts/python.exe').Path
     $start.UseShellExecute = $false
     $start.RedirectStandardInput = $true
+    $start.StandardInputEncoding = [System.Text.UTF8Encoding]::new($false)
     foreach ($argument in @('scripts/azure_deployment.py', '--suffix', $suffix,
         '--reviewer-cidr', $reviewerCidr, '--digest', $digest, '--verify-cloud',
         '--subscription-stdin', '--output', "$evidenceDir/module10-azure-acceptance-UNIQUE.json")) {
@@ -249,7 +292,12 @@ try {
     }
     $process = [System.Diagnostics.Process]::Start($start)
     $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($privateSubscription)
-    $process.StandardInput.WriteLine([Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer))
+    # Pinned operator input shape: 36 ASCII UUID characters + exactly one LF byte.
+    # StandardInputEncoding is explicitly UTF-8 without BOM; ASCII UUID characters
+    # are encoded as their one ASCII-compatible UTF-8 byte each. Write() adds no
+    # implicit CR or newline; the explicitly supplied "`n" contributes exactly one
+    # LF byte (0x0A); Close() ends the stream immediately afterward.
+    $process.StandardInput.Write([Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) + "`n")
     $process.StandardInput.Close()
     $process.WaitForExit()
     if ($process.ExitCode -ne 0) { throw 'Cloud verification failed; deployment is not accepted.' }
@@ -261,12 +309,25 @@ try {
 }
 ```
 
-The UUID is canonical and nonzero, with only one optional LF/CRLF transport newline.
+The verifier itself reads the UTF-8 stream as at most 39 raw bytes and accepts
+exactly a bare canonical ASCII UUID, UUID + LF or UUID + CRLF. For the next
+authorized live execution the operator pipe must produce one pinned shape:
+36 ASCII UUID characters, exactly one LF byte (0x0A), no BOM, no CR, no
+leading/trailing whitespace and no additional bytes, with the pipe closed
+immediately after that LF; the sequence above provides exactly that shape because
+StandardInputEncoding is explicitly UTF-8 without BOM (never relying on a
+runtime/session default) and `Write` appends nothing beyond the explicit
+`` `n `` before `Close()`; a mechanism that cannot
+guarantee it must not be substituted. The UUID is canonical and nonzero, with
+only one optional LF/CRLF transport newline.
 It is not echoed, intentionally persisted, logged, placed in the Python invocation
 arguments or included in evidence/errors. Transient managed plaintext copies exist
 in memory; SecureString disposal does not guarantee erasure of those copies.
-`--subscription-stdin` explicitly selects only redirected stdin, reads at most 39
-characters, and never falls back. The operator must close the pipe; an open pipe
+`--subscription-stdin` explicitly selects only redirected stdin, reads at most
+39 raw bytes directly from the pipe (bypassing text-mode newline translation,
+whose silent rewrite of a lone CR into a strippable LF was the proven
+over-acceptance removed by this hardening), and never falls back. The operator
+must close the pipe; an open pipe
 can wait for input. The switch is valid only with `--verify-cloud`. Without it,
 direct interactive execution uses only private `getpass`, refusing echo fallback
 and ignoring redirected input. No environment variable or persisted source is used.
@@ -275,6 +336,14 @@ Never automate this authority input from model/tool output or cloud observations
 Existing downstream Azure reads still pass the subscription explicitly to Azure CLI
 (as process arguments); this repair changes only private operator-to-verifier input
 and does not claim to conceal existing CLI scoping from local process inspection.
+
+The prior live rejection "Require a canonical nonzero UUID identifier." remains
+unexplained: the byte-deterministic boundary is a hardening, not a claimed cure.
+A future authorized execution against the pinned input shape above is diagnostic
+as well as acceptance-oriented: success establishes that the controlled shape
+avoids the prior unidentified condition (without retroactively proving the prior
+failure's exact bytes), while a repeated generic UUID rejection would prove the
+remaining cause lies elsewhere in the supplied stream/value path.
 
 Every verifier CLI read, including both
 fresh snapshots and Log Analytics, supplies this subscription explicitly. Group
@@ -320,9 +389,18 @@ no raw response output. It accepts no snapshot/fixture/approval file. It verifie
 owned group/resources/tags/region, Basic ACR and digest, narrow pull RBAC, workspace
 retention/cap, Consumption environment/log connection, accepted app configuration,
 one provisioned healthy active revision and restricted Azure hostname. Each of
-five HTTPS requests has a 30-second timeout and 64 KiB response ceiling: liveness,
-readiness, two deterministic inferences and one sanitized 422 rejection. TLS is
-verified; proxies, redirects and retries are disabled. No paid model call occurs.
+five HTTPS requests has a 60-second timeout (approved after a human-supplied
+Step 170 diagnostic result — HTTP 200 in 33.26 seconds with a 41-byte body —
+showed a legitimate successful response exceeding the original 30-second
+bound; this diagnostic was not independently archived as an evidence artifact
+and does not establish the root cause of earlier streaming timeouts) and a
+64 KiB response ceiling: liveness,
+readiness, two deterministic inferences and one sanitized 422 rejection. Five
+sequential requests can therefore consume up to approximately 300 seconds in
+aggregate at the new per-request bound; this HTTPS-phase maximum is separate
+from the Azure CLI per-command deadline, Monitor ingestion waits and all other
+verification stages, and no aggregate timeout is imposed. TLS is verified;
+proxies, redirects and retries are disabled. No paid model call occurs.
 
 The existing bounded JSON application telemetry goes to stdout/stderr, collected
 by Container Apps into `ContainerAppConsoleLogs_CL`. A fresh random request ID is
@@ -374,8 +452,13 @@ Group deletion removes the app/environment/workspace/registry/supporting identit
 and scoped assignment. Deletion readiness is a contract, not completed teardown
 evidence. Never unregister shared providers or change/delete unrelated resources.
 Local images and external evidence may be retained for review; no global Docker
-prune or repository cleanup is authorized. Story 10.10 operations/rollback and
-final release acceptance remain separate.
+prune or repository cleanup is authorized. For the existing
+footprint the human operator chose controlled retention instead of teardown
+(Step 444.4); deletion requires fresh authorization. The consolidated live operational
+acceptance session (provenance binding, bounded scaling/load demonstration,
+rollback execution with post-rollback checks, one non-destructive incident
+exercise, session-scoped SLO captures, fresh readiness checklist and the
+personal hosted-console demonstration) is runbooked in docs/OPERATIONS.md.
 
 ## Upstream reference basis
 

@@ -1,5 +1,8 @@
 # Module 10 Traceability
 
+The [Step 444.1 evidence reconciliation](#step-4441-current-evidence) records
+the latest operational outcomes. Story sections retain their checkpoint scope.
+
 | Requirement | Planned Story | Planned Evidence |
 |---|---|---|
 | C-001, C-003, C-019, C-022 | 10.3 | FastAPI contract and acceptance tests |
@@ -138,13 +141,187 @@ GitHub execution are deferred. Azure deployment and full C-026/C-027 remain defe
 
 | Requirement | Implementation | Evidence boundary |
 |---|---|---|
-| C-003, C-004, C-008, C-024 | Native ARM app/environment, restricted managed HTTPS ingress, HTTP activation, min 0/max 2 | Offline contract/fixture tests; genuine orchestration, ingress and scaling execution deferred |
+| C-003, C-004, C-008, C-024 | Native ARM app/environment, restricted managed HTTPS ingress, HTTP activation, min 0/max 2 | Offline contract/fixture tests plus M2 point-in-time cloud acceptance of the deployed single-revision app (configuration/revision/health/HTTPS gates); scaling/load-distribution demonstration remains deferred |
 | C-010, C-021 | Accepted fail-fast pipeline retained; tested image ID to immutable registry manifest binding; human publication workflow | Local contract only; hosted Environment/OIDC deployment remains separately authorized |
-| C-011, C-025 | Managed environment Log Analytics connection, fixed correlated aggregate KQL and bounded receipt gate | Deterministic fixture transport/query tests; Azure Monitor receipt deferred |
+| C-011, C-025 | Managed environment Log Analytics connection, fixed correlated aggregate KQL and bounded receipt gate | Deterministic fixture transport/query tests plus M2 correlated Azure Monitor receipt gate passed (point-in-time); no continuous-monitoring/SLA claim |
 | C-012, E-010 | Basic registry, minimal Consumption compute, bounded replicas, retention/daily ingestion settings, explicit group teardown | Configuration tests and runbook; no dollar-cap, incurred-cost or completed-teardown claim |
 | C-013, C-014, E-008, E-012 | Accepted probes/graceful shutdown, /32 ingress, no registry password, approved pull-only identity, fail-closed observations, minimized errors | Adversarial/failure-path tests; human approved exactly one identity with registry-only AcrPull, no broader runtime roles/admin credentials |
 | E-001, E-003, E-005, E-007, E-009, E-011 | Standalone typed data contracts and read-only collector; accepted deterministic application unchanged | Offline/local gates; no live-provider, distributed cache/queue or final production acceptance |
 
 See [Story 10.9](STORY_10_9.md) for gates and actual evidence. Templates, fixture
-responses, synthetic revisions, capability metadata and successful local Docker
-acceptance cannot establish genuine cloud deployment or final C-026/C-027 acceptance.
+responses, synthetic revisions and successful local Docker acceptance cannot
+establish genuine cloud deployment. The separately authorized M2 live
+verification below is the accepted genuine point-in-time cloud evidence; its
+provenance limitation and the C-026/C-027 deferral remain explicit.
+
+## Story 10.9 M2/M3 verified and accepted evidence (published commit `63d194a`)
+
+The five-file candidate (`scripts/azure_deployment.py`, `tests/test_azure.py`,
+`src/module10_ai/reviewer.py`, `tests/test_reviewer.py`, `ui/app.py`) was
+committed and pushed to the remote branch `origin/isolated/module-10` at
+`63d194a856520df4ce85a34d6d527b8c54cc30b7` with 1155 tests passing on the
+accepted bytes. The following rows record verified live-cloud and accepted
+reviewer-console evidence without converting point-in-time results into
+completion claims.
+
+| Requirement | Verified/accepted evidence | Explicit boundary |
+|---|---|---|
+| C-004, C-008, C-024 (partial) | M2 cloud acceptance 8/8 checks on the deployed South Central US revision: inventory/configuration, registry digest, revision health, HTTPS health, deterministic inference, bounded rejection | Point-in-time only; no scaling/load-distribution demonstration; no SLA or current-state claim |
+| C-011, C-025 (receipt) | `azure_monitor_receipt` gate passed via fresh correlated aggregate KQL against the owned workspace | Point-in-time receipt only; no continuous-monitoring pipeline or SLA claim |
+| C-019 (deployed API) | HTTPS deterministic inference and bounded 422 rejection verified against the live deployed revision | Unauthenticated API restricted by reviewed /32 ingress; point-in-time |
+| E-002, E-003, E-004 (M3) | Streamlit console plus framework-independent `cloud_evidence_report` adapter; operator-supplied evidence pathway independently accepted (Builder/reviewer/reciprocal loop) | Presentation-only; reads one operator-typed file read-only; no Azure CLI/network/deployment operation; invalid evidence fails closed |
+| Provenance (C-026 precondition) | UNRESOLVED: binding of the tested local Docker content ID to the published registry manifest digest and accepted revision was not established at M2 acceptance | Open dependency; no provenance claim is made anywhere |
+| C-026, C-027 | Explicitly deferred in formal M2 acceptance | Story 10.11 deliverables; not closable by M2/M3 evidence |
+| C-012, E-010 (teardown) | Cost configuration verified; teardown runbook exists | Teardown of the validated dedicated resource group is a human-controlled action with no module-local execution record; requires fresh authorization |
+
+## Story 10.10 implementation — operational readiness (offline deterministic)
+
+| Requirement | Implementation | Evidence boundary |
+|---|---|---|
+| C-015 | Codified deployment-readiness checklist (eight accepted M2 gate items + three carried-open items) validated fail-closed by `module10_ai.operations` | Offline checklist exercise; consistency is not deployment authority; no live checklist run |
+| C-016 | Incident scenario register (five fixed scenarios, per-scenario observation allowlists, fixed read-only guidance); live diagnostics reuse the accepted read-only verifier/KQL surface | Offline classification exercise; no live incident drill performed |
+| C-017 | Data-only rollback-plan validator bound to `ci/promotion.json` (accepted triggers, post-rollback checks, execution authority, `deployment_authorized=false`, provenance precondition `unresolved`) | Plan validation exercised; ACTUAL ROLLBACK EXECUTION NOT VERIFIED; execution remains operator-gated |
+| C-018 | Labeled SLO register enforcing measured/proposed/illustrative discipline (measured requires a bounded measurement and a real source) | Register mechanism exercised; no live SLO measurement exists |
+| C-012 (share) | Configuration-bounded cost register (verified↔observed-configuration, assumption↔operator-judgment, optional bounded budget threshold, no dollar amounts) | Configuration evidence only; no billing review performed |
+| C-013, C-014 (share) | Reliability posture in incident guidance; security carried by checklist gates and unchanged verifier boundaries | Accepted failure-path tests remain the reliability/security evidence base; no new security surface |
+| E-007, E-008, E-009, E-010, E-011, E-012 | Deterministic fail-closed validators with fixed sanitized errors, native gates, zero new footprint, typed interfaces, tested failure paths | 30 new focused cases; full suite 1185 passed; OFFLINE DETERMINISTIC evidence only |
+
+See [Story 10.10](STORY_10_10.md) and [operational runbooks](OPERATIONS.md).
+VALIDATED ROLLBACK PLAN IS NOT AUTHORIZED EXECUTION; live operational
+exercises (incident drills against the deployed app, rollback execution,
+live SLO attainment) require fresh explicit human authorization and an
+existing cloud footprint. M2 acceptance remains point-in-time 8/8 with
+provenance UNRESOLVED; actual rollback execution is NOT VERIFIED; C-026/C-027
+remain deferred to Story 10.11.
+
+## Story 10.11 implementation — S11-C01 local implementation (live acceptance pending)
+
+| Requirement | Implementation | Evidence boundary |
+|---|---|---|
+| C-004, C-008, C-024 (amendment) | Approved two-unit contract: separate reviewer Container App reusing the environment/registry/workspace/pull identity, 0.5 CPU / 1 GiB, min 1 / max 1, digest-bound image, same /32 HTTPS ingress, Streamlit health probes | Offline contract/fixture tests; NO live deployment or scaling evidence yet |
+| E-002, E-004 (hosted) | Dedicated reviewer image (Dockerfile.reviewer, locked reviewer group, non-root, headless console, hosted server-path evidence access disabled) + reviewer container acceptance test | Local container acceptance pending Docker availability; hosted console NOT yet deployed; personal human demonstration pending |
+| C-010, C-021 (hosted validation) | Module-specific validation-only workflow prepared at `.github/workflows/module-10-validation.yml` (read-only token, path isolation, pinned actions, no credentials/deployment/registry) | Prepared locally; HUMAN persistence and hosted execution NOT verified |
+| C-017 (rollback readiness) | Mode-consistent rollback mechanism documented: verified-digest redeployment (Single revision mode) with the five post-rollback checks re-run; NO rollback without a verified target | Runbook only; live execution pending |
+| Live session prerequisites | 15-step consolidated live runbook (provenance, scaling, distribution, rollback, incident, SLO, checklist, personal demo, cost/teardown disposition) | Runbook only; all live exercises remain LIVE_VERIFICATION_REQUIRED |
+| E-006 / BYOK | Explicitly deferred by human decision (recorded, not silently waived); no provider/key surface exists or was added | Deferred disposition recorded in README and this row |
+| C-026, C-027 | Deferred to the post-Chunk-A acceptance record | Not closable by local implementation |
+
+## Planned Story 10.9 recovery-authorization evidence (R0 planning, not complete)
+
+| Requirement | Planned evidence |
+|---|---|
+| RE-001 | `src/module10_ai/recovery_authorization.py` + `tests/test_recovery_authorization.py` (64 focused tests; committed) — structural scope only |
+| RE-002 | Planned R1: trust-anchor loader + signature-verification tests; independent review gate |
+| RE-003 | Planned R2: approval artifact loading + digest/version binding tests; independent review gate |
+| RE-004 | Planned R3: durable replay ledger tests incl. concurrent/crash behavior; independent review gate |
+| RE-005 | Planned R4: recovery planner with negative-plan failure tests; independent review gate |
+| RE-006 | Planned R5: recovery executor with fixed mutation family, operator confirmation and telemetry tests; fresh live authorization required |
+| RE-007 | Planned R5/R6: outcome verification reusing `validate_state`/HTTPS/Monitor contracts + exclusive-create audit; reviewer close-out |
+| RE-008 | Documented protected Windows trust boundary; no repository or module-side key access permitted |
+
+Planned evidence is never represented as completed on these rows until the
+corresponding implementation, gates, and independent review have occurred.
+No Azure, signing, grant-issuance, or deployment evidence exists on any of
+these rows today.
+
+## Story 10.11 Step 443 — E-006 live BYOK (pending hosted and genuine live-provider acceptance)
+
+Supersedes the earlier "E-006 / BYOK explicitly deferred" row: that deferral was
+not a waiver.
+
+| Requirement | Implementation | Evidence boundary |
+|---|---|---|
+| E-005 | Offline deterministic remains the default; provider SDKs load only for a live runtime | `test_live.py`, existing deterministic suites |
+| E-006 | `live.py`, `RuntimeConfig(mode="live")`, `reviewer.live_exercise`, console live mode | Real SDKs against transport doubles only; **no genuine provider call has been made** |
+| E-007 | `EvidenceClass.LIVE_PROVIDER and EvidenceClass.MOCKED_PROVIDER`; `mocked-provider`/`none` report labels | Classification tests; hosted live evidence pending |
+| E-008, C-014 | Schema-exact selection of submitted words; no tools; sanitized failures | Adversarial output, credential and cache isolation tests |
+| C-005–C-007, C-011, C-012, C-013 (live path) | Existing queue, scoped cache keys, telemetry, deadlines, response and concurrency ceilings, zero retries | Deterministic and transport-double evidence; live latency and cost remain unmeasured |
+| E-003, ADR-001 | Console calls application services; HTTP API stays deterministic-only | API rejection tests; HTTP live exposure not implemented |
+
+Design, limits and the pending live runbook: [LIVE_BYOK.md](LIVE_BYOK.md).
+C-026/C-027 are unchanged and not closed by this work.
+
+## Step 444.1 current evidence
+
+The published Community Cloud console on `3a4a31f` demonstrated default
+OFFLINE operation and human-operated LIVE BYOK with OpenAI and Anthropic.
+Each hosted provider run reported one validated call and a cold miss followed
+by a warm hit. See [LIVE_BYOK.md](LIVE_BYOK.md).
+
+On December 4, 2026, the separate deterministic Azure FastAPI deployment
+exercised source `3a4a31fac32950bf53986ccdc1677528bd35e47b`, image index
+`sha256:120ad977fb7549dae1c841d4cf2fa7a1e4e80109f85d395b082885b223096ca4`,
+revision `m10-api-dm10ta17oct--0000011`. Local tested, registry and deployed
+identities agree. The native verifier passed eight checks, including correlated
+Azure Monitor receipt. The bounded workload returned 5,600 HTTP 200 responses
+with no transport errors or retries and a 62 ms client p95. Six scale samples
+showed two replicas. The logged successful completions were 3,333 and 2,155
+during overlapping service intervals. The logged count is 112 lower than the
+client success count (2.0%). The cause is undetermined and these aggregate
+figures do not establish request-by-request correspondence. The two observed
+replicas independently establish load distribution.
+
+| Requirement | Current disposition and evidence boundary |
+|---|---|
+| C-001, C-019, C-022 | FastAPI HTTP contract and readiness/liveness tests, checked local Docker API, deployed deterministic Azure API with HTTPS inference and bounded rejection. |
+| C-002, C-020, C-023 | API and reviewer Docker units and native acceptance contracts. Historical images and the exercised API image are preserved by digest. |
+| C-003, C-004, C-024 | Digest-bound Azure deployment, restricted ingress, managed identity, health, revision and horizontal scaling evidence. |
+| C-005, C-006, C-007 | Bounded asynchronous workers, process-local queue and TTL cache, failure-path and cold/warm tests, hosted cold/warm evidence. |
+| C-008, C-009 | Accepted for the bounded two-replica Azure exercise. Client latency and replica event counts support different claims. |
+| C-010, C-021 | Fail-fast build and container gates, hosted GitHub validation for `3a4a31f`, and a human-controlled digest-bound Azure publication and deployment lab. |
+| C-011, C-025 | Structured operational events and genuine correlated Azure Monitor receipt. The standalone console displays local events. |
+| C-012 | Bounded workload and live-provider cost controls, small Azure footprint, recorded cost review, suspended applications, a documented teardown procedure and an approved controlled retention. Final billing remains separate. |
+| C-013, C-014 | Health and graceful shutdown, bounded admission, fail-closed contracts, protected credentials and least-privilege Azure configuration. Security acceptance of any new release depends on its candidate checks. |
+| C-015 | Deployment-readiness register and operator preflight, ARM validation, digest and native acceptance evidence for the exercised deployment. |
+| C-016 | Tested incident classification plus operator guidance based on actual signals. |
+| C-017 | Validated rollback strategy with verified digest and post-rollback checks. The latest run preserved a restore target and did not invoke rollback. |
+| C-018 | Measured bounded latency and receipt plus proposed service objectives and operational limitations. |
+| C-026 | Historical production-ready deterministic API deployment is supported within the exercised application, configuration and time window. Azure reviewer and standalone hosted BYOK evidence refer to separate deployment units. The human operator accepted the later application release; the Azure evidence stays with `3a4a31f`. |
+| C-027 | Accepted as a horizontally scalable backend within the bounded Azure exercise, with per-process queue/cache semantics. |
+
+Latest recorded Azure disposition was API scaled to zero and reviewer stopped
+on December 4, 2026. This does not establish current live resource state.
+The standalone Streamlit service has no dependency on those Azure applications.
+The console changes were then published as `a1e58ab`; hosted validation of that
+push succeeded and a hosted offline check passed. The Azure evidence above
+applies to `3a4a31f`, not to the upgraded dependency set of `a1e58ab`.
+
+**Final Azure disposition (Step 444.4): controlled retention.** The human
+authorized keeping the existing resource group and its six resources, with no
+deletion, and accepted an estimated registry expense of about USD 5 per month,
+subject to actual billing and usage charges. This replaces the planned teardown.
+No retention end date or review date was stated. A read-only check on
+December 4, 2026 found the reviewer stopped and the API at zero replicas with a
+minimum of zero; traffic from its allowed address can start it and add charges.
+The human operator then accepted the application release; see
+[final release reconciliation](#final-release-reconciliation).
+
+RE-001 retains structural validation. The human deferred RE-002 through RE-007.
+Those stages are unimplemented and unsatisfied, and they no longer block release
+or Azure disposition. RE-008 retains its existing protected trust boundary.
+
+## Final release reconciliation
+
+This section is the current status. Earlier sections are checkpoint records and
+keep the wording that was true when written.
+
+**Course requirements.** C-001 through C-027 are reconciled in
+[current evidence](#step-4441-current-evidence): four topic groups, the three labs
+(C-019 to C-021), the four required technologies (C-022 to C-025) and the two
+deliverables (C-026, C-027). C-008, C-026 and C-027 are independently accepted
+within the stated exercise boundaries.
+
+| Item | Record |
+|---|---|
+| Independent technical acceptance | Step 444.1 correction and Step 444.2 reciprocal acceptance; 1,413 tests passed |
+| Application release | Published `9652cd28b39bf424d66723bc5477fb010fcbd377`; accepted by the human operator |
+| Visual design and Reset | Approved by the human operator |
+| Hosted LIVE BYOK | OpenAI and Anthropic, human-operated on `3a4a31f` |
+| Azure scale exercise | December 4, 2026 on `3a4a31f`: 8/8, 5,600 successful requests, 62 ms p95, 3,333 and 2,155 completions on two replicas, 112-entry difference unexplained |
+| Rollback and restoration | December 3, 2026 (Step 441): incremental deployments of the previous and then the accepted API digest, each with native verifier 8/8. Predates the December 4 revision |
+| Azure disposition | Controlled retention; about USD 5 per month registry estimate, subject to actual billing and usage |
+| Deferred | RE-002 through RE-007: unimplemented and unsatisfied |
+
+No claim is made of commercial production readiness, telemetry completeness, SLA
+attainment, or distributed queue and cache behavior. The Azure results do not
+extend to the upgraded dependency set of the later release.

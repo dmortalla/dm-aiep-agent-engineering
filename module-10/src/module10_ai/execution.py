@@ -1,4 +1,4 @@
-"""Bounded cooperative workers and ephemeral job handles for deterministic inference."""
+"""Bounded cooperative workers and ephemeral job handles for inference."""
 
 import asyncio
 import time
@@ -8,7 +8,7 @@ from typing import Protocol
 from uuid import uuid4
 
 from module10_ai.cache import InferenceCache, LocalInferenceCache, cache_key
-from module10_ai.contracts import EvidenceClass, InferenceRequest, InferenceResult
+from module10_ai.contracts import InferenceRequest, InferenceResult
 from module10_ai.errors import ConfigurationError, ContractError, InferenceFailure
 from module10_ai.execution_config import ExecutionConfig
 from module10_ai.service import InferenceService
@@ -212,7 +212,7 @@ class LocalExecution:
             raise
 
     async def _execute(self, request: InferenceRequest) -> InferenceResult:
-        key = cache_key(request)
+        key = cache_key(request, self._service.cache_namespace)
         result = self.cache.get(key)
         if result is not None:
             try:
@@ -220,10 +220,10 @@ class LocalExecution:
                     raise ContractError("Cache must return InferenceResult.")
                 result.__post_init__()
                 if (
-                    result.evidence is not EvidenceClass.DETERMINISTIC
+                    result.evidence is not self._service.expected_evidence
                     or len(result.keywords) > request.keyword_limit
                 ):
-                    raise ContractError("Cache violates deterministic inference semantics.")
+                    raise ContractError("Cache violates the configured inference semantics.")
             except ContractError as exc:
                 raise InferenceFailure("Cache returned an invalid inference result.") from exc
             return result

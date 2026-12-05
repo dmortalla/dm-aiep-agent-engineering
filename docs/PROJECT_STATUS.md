@@ -55,3 +55,10 @@ Engineering and dependency remediation are accepted, the release is published
 to `main` and `isolated/module-07`, and hosted (D1-D8) and personal acceptance
 passed on 2026-12-04. Current status:
 [module-07/docs/PROJECT_STATUS.md](../module-07/docs/PROJECT_STATUS.md).
+
+## Module 10 pointer
+
+Module 10 - Deployment and Production AI Systems remains In Progress pending
+LinkedIn publication and final human milestone acceptance. Engineering,
+operational and application release acceptance are complete. Current status:
+[module-10/README.md](../module-10/README.md).

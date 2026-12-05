@@ -15,11 +15,21 @@ from module10_ai.execution_config import ExecutionConfig
 from module10_ai.telemetry import Telemetry
 
 
-def cache_key(request: InferenceRequest) -> str:
-    """Hash exact input and versioned deterministic semantics without exposing raw text."""
+def cache_key(request: InferenceRequest, namespace: tuple[str, ...] | None = None) -> str:
+    """Hash exact input and versioned execution semantics without exposing raw text.
+
+    Args:
+        request: Validated domain request.
+        namespace: Live execution scope; never contains a credential. None keeps the
+            deterministic keyspace.
+
+    Returns:
+        Hex SHA-256 key, disjoint between modes and live scopes.
+    """
     request.__post_init__()
+    scope = ["module10-lexical-v1"] if namespace is None else ["live", *namespace]
     payload = json.dumps(
-        ["module10-lexical-v1", request.text, request.keyword_limit],
+        [*scope, request.text, request.keyword_limit],
         ensure_ascii=True,
         separators=(",", ":"),
     )

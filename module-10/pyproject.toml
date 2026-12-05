@@ -7,16 +7,31 @@ name = "module10-ai-service"
 version = "0.1.0"
 description = "Framework-independent Module 10 inference core"
 requires-python = ">=3.12,<3.13"
-dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1"]
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.34,<1",
+]
 
 [dependency-groups]
-dev = ["pytest>=8.3,<9", "ruff>=0.11,<1", "httpx>=0.28,<1"]
+dev = ["pytest>=9.0.3,<10", "ruff>=0.11,<1", "httpx>=0.28,<1"]
 reviewer = [
-    "streamlit>=1.57,<2",
+    "anthropic>=1,<2",
+    "certifi>=2026.10.18",
+    "httpx>=0.28,<1",
+    "httpx2>=2.17,<3",
+    "openai>=2,<3",
+    "pillow>=13,<14",
+    "streamlit>=1.68,<2",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/module10_ai"]
+
+[tool.uv]
+constraint-dependencies = [
+    # The locked FastAPI telemetry adapter uses the pre-1.46 logging signature.
+    "opentelemetry-api>=1.45.2,<1.46",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

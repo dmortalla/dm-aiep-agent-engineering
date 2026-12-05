@@ -78,4 +78,46 @@ read-only configuration/HTTP/telemetry verification and human provisioning/teard
 runbook are implemented. Supporting identity amendment is human-approved for
 repository implementation/local commit; independent acceptance is pending. Cloud execution has not
 occurred. See [Story 10.9](STORY_10_9.md) and [operator workflow](AZURE_DEPLOYMENT.md).
-Story 10.10 has not begun; final C-026/C-027 remain unaccepted.
+Final C-026/C-027 remain unaccepted.
+
+## Story 10.10 implementation
+
+Offline-deterministic operational readiness is implemented: the
+deployment-readiness checklist, evidence-based incident diagnostics, the
+data-only rollback-plan validator bound to the accepted promotion contract,
+the labeled SLO register, and the configuration-bounded cost register, with a
+deterministic no-key CLI (`scripts/operations_check.py`). See
+[Story 10.10](STORY_10_10.md) and [operational runbooks](OPERATIONS.md).
+VALIDATED ROLLBACK PLAN IS NOT AUTHORIZED EXECUTION; actual rollback execution
+is NOT VERIFIED; live operational exercises require fresh explicit human
+authorization. M2 acceptance remains point-in-time 8/8 with tested-source
+provenance UNRESOLVED; C-026/C-027 remain deferred to Story 10.11; full
+Module 10 completion is not established. Story 10.11 has not begun.
+
+## Story 10.11 Chunk S11-C01 — local implementation status
+
+The consolidated live-acceptance chunk's LOCAL implementation is in place:
+a separate reviewer deployment unit (Dockerfile.reviewer with the locked
+reviewer group, non-root runtime, hosted-mode server-path evidence access
+disabled), the approved two-unit Azure contract amendment (second
+`m10-ui-<suffix>` Container App reusing the environment, registry, workspace
+and registry-scoped pull identity; min 1 / max 1; digest-bound; same /32
+HTTPS ingress), verifier coverage for both units (including one bounded
+reviewer health request; the accepted five API acceptance requests and the
+M3 evidence schema are unchanged), the prepared module-specific
+validation-only GitHub Actions workflow (human persistence pending), and the
+15-step human-controlled live-acceptance runbook. E-006 live-provider and
+BYOK functionality were deferred (not waived) at that chunk and are implemented,
+pending live acceptance, by Step 443 ([LIVE_BYOK.md](LIVE_BYOK.md)). See
+[Story 10.10](STORY_10_10.md), [operational runbooks](OPERATIONS.md) and the
+[Azure workflow](AZURE_DEPLOYMENT.md). No live deployment, provenance,
+scaling, rollback, incident or SLO evidence exists yet; the personal hosted
+Streamlit demonstration has not occurred; Chunk S11-C01 and Module 10
+completion remain unestablished.
+
+## Story 10.11 final release
+
+Earlier entries are checkpoint records. The technical candidate is independently
+accepted, the application release is human-accepted, and the Azure resources are
+under controlled retention. See
+[final release reconciliation](TRACEABILITY.md#final-release-reconciliation).

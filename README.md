@@ -198,6 +198,24 @@ uv run streamlit run src/mcp_enterprise_integration/console.py
 See [Module 8](module-08/README.md) for implementation, security, evidence, deployment, and live-provider boundaries.
 
 ---
+## Module 10 - Deployment and Production AI Systems
+
+Module 10 implements a deployable and scalable AI backend: bounded asynchronous execution with a queue and cache, a FastAPI boundary, Docker images, fail-fast GitHub Actions validation, an Azure Container Apps deployment with Azure Monitor telemetry, operational runbooks and a Streamlit reviewer console with offline and bring-your-own-key live modes.
+
+**Reviewer app:** https://dm-aiep-agent-engineering-module-10.streamlit.app/ — offline deterministic mode is the default. The hosted console is standalone and does not call the Azure deployment.
+
+### Verified results and boundaries
+
+- All course topic groups, three hands-on labs and four required technologies (FastAPI, Docker, Azure Container Apps, Azure Monitor) are reconciled. Load balancing, the production-ready deployment deliverable and the scalable backend deliverable are independently accepted within their exercised boundaries.
+- 1,413 automated tests passed on the accepted technical candidate.
+- Bounded Azure exercise: 5,600 successful client requests, 62 ms p95, concurrent service on two replicas (3,333 and 2,155 logged completions). A 112-entry logging difference is unexplained.
+- Rollback and restoration were deployed and verified on Azure. Genuine hosted OpenAI and Anthropic BYOK exercises were completed.
+- Queue and cache are process-local. No SLA, telemetry-completeness or commercial production-readiness claim is made. The Azure evidence applies to an earlier revision than the current console release.
+- Azure resources are under controlled retention with the applications suspended; the registry estimate is about USD 5 per month, subject to actual billing and usage. Recovery requirements RE-002 through RE-007 are deferred and unimplemented.
+
+See [Module 10](module-10/README.md), [architecture](module-10/docs/ARCHITECTURE.md), [traceability](module-10/docs/TRACEABILITY.md) and [operations](module-10/docs/OPERATIONS.md).
+
+---
 ## Provenance
 
 Developed from Techademy AI Engineering program requirements, with independent implementation, engineering enhancements, security hardening, testing, and deployment.

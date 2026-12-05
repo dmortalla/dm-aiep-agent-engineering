@@ -52,8 +52,13 @@ acceptance calls and query fresh correlated telemetry aggregates (six attempts
 maximum). A final fresh configuration/revision check precedes minimized metadata.
 CLI calls are allowlisted, bounded to 90 seconds, log/telemetry/auto-install disabled;
 Windows calls use Azure's MSI Python directly, avoiding batch shell parsing.
-HTTP uses verified TLS, no proxies/redirects, a 30-second complete-call deadline
-and a 64 KiB response ceiling. Failure does not produce success evidence.
+HTTP uses verified TLS, no proxies/redirects, a 60-second complete-call deadline
+(raised from 30 seconds after a human-supplied Step 170 diagnostic result —
+HTTP 200 in 33.26 seconds, 41-byte body — showed a legitimate successful
+response exceeding the original bound; the diagnostic was not independently
+archived as evidence and does not establish the root cause of earlier HTTPX
+streaming timeouts) and a 64 KiB response ceiling. Failure does not produce
+success evidence.
 
 ## Verification record
 
@@ -415,3 +420,180 @@ the one sentence that described the defective gate so operator guidance matches
 the repaired verifier. No Azure operation, live HTTPS request, Monitor query,
 resource mutation or Story 10.10 work occurred; Story 10.9 acceptance remains
 deferred to independent review plus separately authorized live verification.
+
+## Private-stdin transport hardening — 2026-10-24
+
+A bounded, separately authorized live verifier execution failed before HTTPS or
+Monitor acceptance with "Require a canonical nonzero UUID identifier." and
+produced no success evidence; that authorization was consumed and no rerun has
+occurred. Read-only diagnosis established that every inspected production
+UUID-bearing observation (subscription, identity principal, registry and
+identity resource-ID subscriptions, and the principal, assignment, scope and
+role-definition identifiers of both RBAC reads) is a canonical nonzero UUID.
+Inspection of `private_subscription(from_stdin=True)` showed it reads stdin and
+passes the value through the strict `identifier()` gate. The exact cause of the
+consumed live rejection remains unidentified: candidate explanations such as
+unexpected stream content, encoding/BOM differences, additional bytes or an
+operator-supplied value differing from the expected UUID are plausible but
+unproven, and none is promoted to a root cause.
+
+Independent empirical analysis did establish one proven local transport defect
+in the pre-repair implementation: it read through the text-mode `sys.stdin`
+wrapper, so its accepted set depended on universal-newline semantics, and it
+incorrectly accepted a canonical UUID terminated by a lone CR (silently
+rewritten into a strippable LF before strip/validate). Commit `9e3cb6e`
+hardens this boundary: stdin is read as at most 39 raw bytes from
+`sys.stdin.buffer` (no newline translation), ASCII-decoded strictly, stripped
+of at most one trailing CRLF or LF, and passed unchanged to the strict
+`identifier()` gate. Accepted forms are exactly the bare canonical UUID,
+UUID + LF and UUID + CRLF. The accepted input set is therefore a strict subset
+of the pre-repair accepted set — independent payload-shape testing found zero
+inputs accepted by the candidate that the pre-repair implementation rejected;
+the prior transport shape (UUID + LF) and both split and unsplit CRLF were
+accepted by both implementations. `identifier()` itself, the `isatty` refusal,
+the bounded-read model and the no-fallback switch semantics are unchanged.
+This correction is a private-stdin security/transport hardening: deterministic
+byte form definitions with removal of universal-newline-dependent acceptance.
+Because the pre-repair implementation already removed one LF/CRLF terminator
+before validation, the proven lone-CR over-acceptance cannot explain the
+consumed live rejection, and this hardening is not claimed to have repaired it.
+
+New deterministic regressions replace the `StringIO` stdin doubles (which could
+not observe wrapper-dependent translation) with a production-shaped
+`TextIOWrapper`-over-`BytesIO` pipe and exercise the real `private_subscription`
+boundary across accepted/rejected transport forms, plus a direct strictness test
+for `identifier()`. Baseline comparison against `ed7c86d4`'s implementation in
+an isolated `git archive` tree shows the lone-CR case is the only local
+behavioral difference: accepted by the pre-repair implementation (the proven
+over-acceptance defect) and rejected by the hardened candidate.
+
+Gates: ruff clean; focused `tests/test_azure.py` 736 passed; full suite
+951 passed with one pre-existing Starlette warning; `compileall` exit 0;
+`pipeline.validate_contract()` passed. Scratch note: test basetemp and bytecode
+caches used during local verification were generated under `/tmp/opencode`,
+which is ephemeral agent scratch, not durable project evidence; durable
+acceptance/diagnostic artifacts belong in the external evidence directory
+owned by the human workflow, which this session did not access. A future live
+verifier execution has not occurred and still requires independent acceptance
+plus fresh explicit human authorization. Such an execution is diagnostic as
+well as acceptance-oriented: the hardened boundary makes stdin interpretation
+deterministic (with clearer discrimination for non-ASCII/decode failures),
+success would establish only that the controlled prescribed input shape avoids
+the prior unidentified condition — not retroactively prove the prior failure's
+exact bytes — and a repeated generic UUID rejection would prove the remaining
+cause lies elsewhere in the supplied stream/value path.
+
+## R0 recovery-grants architecture baseline — documentation only
+
+A separate Step 95 human decision approved the documentation-first R0 stage
+for the Story 10.9 recovery-authorization plan using the existing protected
+recovery trust infrastructure. R0 changed documentation only; it did not alter
+any implementation, key, grant, schedule, ACL, approval artifact, or Azure
+resource, and it did not select any of the open human policy decisions.
+
+The accepted offline structural validator
+(`src/module10_ai/recovery_authorization.py`, committed at HEAD
+`e321c5f60a7963281654660a60af2328da649ca7`) remains the only implemented
+recovery component. Its exact limit is architectural: structural validation is
+not cryptographic authentication, not human approval, not replay protection,
+and not recovery authorization. The full conceptual stage separation
+(structural validation, cryptographic verification, approval/policy
+validation, durable replay prevention, recovery planning, authorized
+execution, independent outcome verification, audit/presentation), the
+fail-closed authority chain, the protected non-exportable RSA-3072 issuer
+identity and separate least-privilege recovery identity, and the planned R1-R6
+stages are documented in `docs/RECOVERY_GRANTS.md`.
+
+Planned (not implemented) and explicitly unresolved human decisions carried
+forward: approval-store location/semantics, approval digest and version
+binding, durable atomic replay-ledger implementation and concurrent/crash
+behavior, issuer-identity eligibility and separation of duties, trust-anchor
+rotation and revocation, the final maximum-execution-attempts bound, and the
+recovery mutation authority/rollback policy. Requirements and traceability
+were updated with accurately classified planned rows only; no source
+requirement was manufactured and no planned capability was marked complete.
+
+## M2 Azure cloud acceptance — published commit `63d194a`
+
+The five-file candidate (`scripts/azure_deployment.py`,
+`tests/test_azure.py`, `src/module10_ai/reviewer.py`,
+`tests/test_reviewer.py`, `ui/app.py`) was committed and pushed to the
+remote branch `origin/isolated/module-10` at
+`63d194a856520df4ce85a34d6d527b8c54cc30b7` after independent review and
+explicit human authorization, with 1155 tests passing on the accepted
+bytes.
+
+A separately authorized M2 live verification passed all eight cloud
+acceptance checks against the deployed South Central US revision:
+`inventory`, `configuration`, `registry_digest`, `revision_health`,
+`https_health`, `deterministic_inference`, `bounded_rejection` and
+`azure_monitor_receipt` (fresh correlated aggregate KQL receipt from the
+owned workspace). This is genuine point-in-time acceptance evidence only:
+no SLA, load-test, two-replica-distribution or current-state claim is made,
+and `deployment_authorized` remains `false` in the acceptance artifact.
+
+Explicitly unresolved and deferred at that acceptance:
+
+- **Tested-source-to-cloud-image provenance (UNRESOLVED)**: the binding
+  between the tested local Docker content ID, the clean source commit and
+  the published registry manifest digest accepted by the verifier was not
+  established. The M2 record therefore does not assert that the accepted
+  source was the deployed workload; establishing or rejecting that binding
+  is a precondition for any future provenance claim.
+- **C-026/C-027 final deliverable acceptance remains deferred** (Story
+  10.11 scope; not closable by M2 or M3 evidence).
+- **Teardown** of the validated dedicated resource group is a human-controlled
+  action; the acceptance artifact records it as an action rather than as
+  executed, and no module-local evidence records its execution.
+- Any further cloud operation (re-verification, re-publication, teardown)
+  requires fresh explicit human authorization; the M2 authorization was
+  consumed by that run.
+
+## M3 reviewer-console acceptance — Story 10.9 M3 loop
+
+The Story 10.7 Streamlit console was extended (without changing the
+accepted deterministic demonstration or the presentation/orchestration
+separation) with a framework-independent Azure acceptance-evidence
+validator, `module10_ai.reviewer.cloud_evidence_report`, and an
+operator-supplied evidence presentation section. The adapter validates the
+verifier's minimized schema_version-1 artifact fail-closed: exact 11-field
+top-level allowlist, exact classification/version/region/teardown
+constants, regex-bound registry-manifest image and revision identity,
+exact replica bounds, all eight verifier gates reading `passed`, bounded
+file/path/limit sizes, a tz-aware non-future timestamp rendered
+canonically, and a >30-day staleness warning. Missing, malformed,
+incomplete, failed, incompatible and stale evidence states are explicit;
+artifact content never selects any behavior; and no Azure CLI, network or
+deployment call exists in the console or the adapter. An existing artifact
+is never acceptance until it validates, and the console labels verified
+evidence as operator-supplied point-in-time data granting no mutation
+authority.
+
+Independent GCN/GROPE loop record: Builder candidate (GLM, Step 401B),
+independent reviewer/corrector pass (MiniMax, Step 401.1, verdict
+CORRECTED — bounded RecursionError handling at the JSON parse boundary
+and canonical timestamp rendering, each with an additive regression
+test), and Builder reciprocal verification (GLM, Step 401.2, verdict
+ACCEPT with 1155 tests passing and 12/12 independent adversarial probes).
+This documentation reconciliation records that accepted state; it makes
+no new acceptance claim. Live-provider, SLA, load, CI/CD and C-026/C-027
+completion remain deferred and are stated as deferred in the console.
+
+## Approved footprint amendment — S11-C01 reviewer unit (2026-11-24)
+
+The human approved deploying a SECOND Container App that hosts the accepted
+Streamlit reviewer console. The amended footprint (azure_contract.footprint)
+adds exactly one `reviewer_container_apps: 1` while reusing the existing
+group, environment, registry, workspace and registry-scoped pull identity —
+no new identity, assignment or privilege. The reviewer unit runs the same
+accepted console application from `Dockerfile.reviewer` with
+`MODULE10_HOSTED=1` disabling the operator-supplied server-path evidence
+section, 0.5 CPU / 1 GiB, one-replica minimum and maximum, digest-bound
+`module10-ai-reviewer` image, Streamlit health probes on port 8501, and the
+same restricted reviewer /32 HTTPS ingress. The API unit's accepted
+contract, compute, ingress, scaling, revision boundaries, five-request
+HTTPS acceptance and the M3 minimized evidence schema are byte-unchanged.
+This amendment records repository/local-implementation approval only; it
+grants no cloud mutation authority, and all live exercises (including the
+personal hosted-console demonstration) require the separately authorized
+consolidated live session.
