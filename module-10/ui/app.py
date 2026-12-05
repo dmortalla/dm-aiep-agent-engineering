@@ -321,8 +321,9 @@ with evidence:
                "to those applications. The exercise establishes point-in-time behavior.")
     st.caption("The human operator chose controlled retention of the Azure resources instead "
                "of teardown; registry and usage charges can continue. Recovery requirements "
-               "RE-002 through RE-007 were deferred. Final release requires separate "
-               "acceptance.")
+               "RE-002 through RE-007 are deferred and unimplemented. The human operator "
+               "accepted the application release. The Azure results apply to 3a4a31f, "
+               "not to this console's later dependency versions.")
 
 # Required exact attribution, rendered at the bottom of the application outside
 # all tab-specific content, in both local and hosted modes.

@@ -114,3 +114,10 @@ pending live acceptance, by Step 443 ([LIVE_BYOK.md](LIVE_BYOK.md)). See
 scaling, rollback, incident or SLO evidence exists yet; the personal hosted
 Streamlit demonstration has not occurred; Chunk S11-C01 and Module 10
 completion remain unestablished.
+
+## Story 10.11 final release
+
+Earlier entries are checkpoint records. The technical candidate is independently
+accepted, the application release is human-accepted, and the Azure resources are
+under controlled retention. See
+[final release reconciliation](TRACEABILITY.md#final-release-reconciliation).

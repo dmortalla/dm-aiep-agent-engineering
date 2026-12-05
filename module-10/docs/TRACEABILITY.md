@@ -276,7 +276,7 @@ replicas independently establish load distribution.
 | C-016 | Tested incident classification plus operator guidance based on actual signals. |
 | C-017 | Validated rollback strategy with verified digest and post-rollback checks. The latest run preserved a restore target and did not invoke rollback. |
 | C-018 | Measured bounded latency and receipt plus proposed service objectives and operational limitations. |
-| C-026 | Historical production-ready deterministic API deployment is supported within the exercised application, configuration and time window. Azure reviewer and standalone hosted BYOK evidence refer to separate deployment units. Final release acceptance applies to the final candidate. |
+| C-026 | Historical production-ready deterministic API deployment is supported within the exercised application, configuration and time window. Azure reviewer and standalone hosted BYOK evidence refer to separate deployment units. The human operator accepted the later application release; the Azure evidence stays with `3a4a31f`. |
 | C-027 | Accepted as a horizontally scalable backend within the bounded Azure exercise, with per-process queue/cache semantics. |
 
 Latest recorded Azure disposition was API scaled to zero and reviewer stopped
@@ -293,8 +293,35 @@ subject to actual billing and usage charges. This replaces the planned teardown.
 No retention end date or review date was stated. A read-only check on
 December 4, 2026 found the reviewer stopped and the API at zero replicas with a
 minimum of zero; traffic from its allowed address can start it and add charges.
-Final human release acceptance and Step 445 closeout remain.
+The human operator then accepted the application release; see
+[final release reconciliation](#final-release-reconciliation).
 
 RE-001 retains structural validation. The human deferred RE-002 through RE-007.
 Those stages are unimplemented and unsatisfied, and they no longer block release
 or Azure disposition. RE-008 retains its existing protected trust boundary.
+
+## Final release reconciliation
+
+This section is the current status. Earlier sections are checkpoint records and
+keep the wording that was true when written.
+
+**Course requirements.** C-001 through C-027 are reconciled in
+[current evidence](#step-4441-current-evidence): four topic groups, the three labs
+(C-019 to C-021), the four required technologies (C-022 to C-025) and the two
+deliverables (C-026, C-027). C-008, C-026 and C-027 are independently accepted
+within the stated exercise boundaries.
+
+| Item | Record |
+|---|---|
+| Independent technical acceptance | Step 444.1 correction and Step 444.2 reciprocal acceptance; 1,413 tests passed |
+| Application release | Published `9652cd28b39bf424d66723bc5477fb010fcbd377`; accepted by the human operator |
+| Visual design and Reset | Approved by the human operator |
+| Hosted LIVE BYOK | OpenAI and Anthropic, human-operated on `3a4a31f` |
+| Azure scale exercise | December 4, 2026 on `3a4a31f`: 8/8, 5,600 successful requests, 62 ms p95, 3,333 and 2,155 completions on two replicas, 112-entry difference unexplained |
+| Rollback and restoration | December 3, 2026 (Step 441): incremental deployments of the previous and then the accepted API digest, each with native verifier 8/8. Predates the December 4 revision |
+| Azure disposition | Controlled retention; about USD 5 per month registry estimate, subject to actual billing and usage |
+| Deferred | RE-002 through RE-007: unimplemented and unsatisfied |
+
+No claim is made of commercial production readiness, telemetry completeness, SLA
+attainment, or distributed queue and cache behavior. The Azure results do not
+extend to the upgraded dependency set of the later release.

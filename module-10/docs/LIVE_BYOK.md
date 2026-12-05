@@ -76,3 +76,5 @@ Community Cloud console executes the application service in its own process.
 The hosted check of `a1e58ab` covered an offline run, Reset of its results and
 the empty live form. It entered no key and made no provider call; hosted Reset of
 a typed key draft was not exercised.
+
+The human operator accepted the application release at `9652cd2`.

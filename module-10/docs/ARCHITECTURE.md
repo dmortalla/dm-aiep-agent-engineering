@@ -12,27 +12,34 @@ The approved Module 10 architecture is frozen before feature implementation. Str
 
 ## System Flow
 
+![Module 10 architecture](../assets/architecture.png)
+
 ```mermaid
 flowchart TD
-    U[User or Reviewer] --> S[Streamlit Presentation Layer]
-    S -->|reviewer adapter over the same local application interfaces| A[FastAPI Service]
-    A --> V[Validation and Security Controls]
-    V --> C[Cache Contract]
-    C --> E[AI Execution Service]
-    E --> D[Deterministic Runtime]
-    E -. explicit opt-in .-> L[Live AI Provider]
-    E --> Q[Bounded Async Queue]
-    Q --> W[Worker]
-    A --> O[Observability]
-    E --> O
-    W --> O
-    O -. deployed container logs .-> M[Azure Monitor]
-    P[CI/CD Pipeline] --> I[Docker Image]
-    I --> ACA[Azure Container Apps]
-    ACA --> A
-    I --> RU[Reviewer Console Unit]
-    RU --> S
+    subgraph SC[Standalone Streamlit console - hosted or local]
+        UI[Streamlit presentation: Offline or Live BYOK]
+    end
+    subgraph API[FastAPI Docker unit - deterministic only]
+        F[HTTP boundary and validation]
+    end
+    UI --> APP
+    F --> APP
+    subgraph APP[Application core, in process]
+        Q[Bounded async queue and fixed workers] --> C[TTL/LRU cache]
+        C -- miss --> S[InferenceService]
+        S --> D[Deterministic runtime]
+        S -. console opt-in only .-> L[Live runtime: OpenAI or Anthropic]
+        T[Provider-neutral telemetry]
+    end
+    G[GitHub Actions validation, no deployment] --> I[Tested Docker image]
+    I -- operator publishes by digest --> R[Azure Container Registry]
+    R --> ACA[Azure Container Apps: API and reviewer, now suspended]
+    ACA -- container logs --> M[Azure Monitor]
 ```
+
+The hosted console and the Azure deployment are separate deployment units. The
+console calls the application core in its own process and never calls the Azure
+API. The Azure applications are suspended under controlled retention.
 
 The Streamlit console invokes the accepted application interfaces directly
 (Story 10.7/10.9 M3 reviewer adapter); it does not query a running HTTP

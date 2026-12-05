@@ -452,8 +452,9 @@ Group deletion removes the app/environment/workspace/registry/supporting identit
 and scoped assignment. Deletion readiness is a contract, not completed teardown
 evidence. Never unregister shared providers or change/delete unrelated resources.
 Local images and external evidence may be retained for review; no global Docker
-prune or repository cleanup is authorized. Story 10.10 operations/rollback and
-final release acceptance remain separate. The consolidated live operational
+prune or repository cleanup is authorized. For the existing
+footprint the human operator chose controlled retention instead of teardown
+(Step 444.4); deletion requires fresh authorization. The consolidated live operational
 acceptance session (provenance binding, bounded scaling/load demonstration,
 rollback execution with post-rollback checks, one non-destructive incident
 exercise, session-scoped SLO captures, fresh readiness checklist and the
