@@ -59,6 +59,20 @@ Load balancing (C-008) is independently accepted for the same two-replica exerci
 Requirement-by-requirement detail:
 [final release reconciliation](docs/TRACEABILITY.md#final-release-reconciliation).
 
+## Production Operations & Governance
+
+This project includes executable operational validation tools
+and documented procedures for managing production-grade AI systems.
+
+| Operational artifact | Purpose |
+|---|---|
+| [Deployment Readiness Checklist](docs/OPERATIONS.md#1-deployment-readiness-checklist-c-015) | Eight deployment acceptance gates |
+| [Incident Response Runbook](docs/OPERATIONS.md#2-incident-response-c-016) | Five operational incident scenarios and diagnostic guidance |
+| [Rollback & Recovery Strategies](docs/OPERATIONS.md#3-rollback-validation-c-017) | Verified image rollback and service restoration |
+| [SLA/SLO Considerations](docs/OPERATIONS.md#4-slo-register-c-018-and-cost-register-c-012-share) | Service-level objectives and performance measurement |
+
+**[Explore the complete operational runbook](docs/OPERATIONS.md).**
+
 ## Verified results
 
 - 1,413 automated tests passed on the accepted technical candidate, with Ruff,

@@ -310,6 +310,42 @@ with operations:
         st.info("Run an exercise to collect actual queue, cache, readiness and telemetry evidence.")
     st.warning("Azure Monitor is not connected. These are local provider-neutral events.")
 
+    st.divider()
+    st.subheader("Production Operations & Governance")
+    st.caption("Operational procedures and verified engineering practices.")
+
+    operations_url = (
+        "https://github.com/dmortalla/dm-aiep-agent-engineering/"
+        "blob/main/module-10/docs/OPERATIONS.md"
+    )
+
+    with st.container(border=True):
+        st.markdown(
+            f"**[Deployment Readiness Checklist]"
+            f"({operations_url}#1-deployment-readiness-checklist-c-015)**"
+        )
+        st.caption("Eight deployment acceptance gates.")
+
+        st.markdown(
+            f"**[Incident Response Runbook]"
+            f"({operations_url}#2-incident-response-c-016)**"
+        )
+        st.caption("Five operational incident scenarios and diagnostic guidance.")
+
+        st.markdown(
+            f"**[Rollback & Recovery Strategies]"
+            f"({operations_url}#3-rollback-validation-c-017)**"
+        )
+        st.caption("Verified image rollback and service restoration.")
+
+        st.markdown(
+            f"**[SLA/SLO Considerations]"
+            f"({operations_url}#4-slo-register-c-018-and-cost-register-c-012-share)**"
+        )
+        st.caption("Service-level objectives and performance measurement.")
+
+        st.markdown(f"[View complete operational runbook]({operations_url})")
+
 with evidence:
     st.subheader("Execution modes")
     st.write("Offline deterministic (default): no keys, no AI-provider charges. Live BYOK "
