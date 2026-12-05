@@ -3,14 +3,14 @@
 **Project:** TAIE Repo 2 - Reliability, Safety & Observability
 **Repository:** dmortalla/dm-aiep-agent-engineering
 **Status date:** 2026-12-04
-**Current stage:** Story 10 / M4 — release accepted on the hosted app; final
-documentation publication, LinkedIn publication and formal closeout pending.
+**Current stage:** ✅ Complete — Module 7 formally closed (Step 318).
 
 ## Executive Status
 
-Module 7 engineering is accepted, its dependency remediation is accepted, the
-release is published to both branches, and hosted operational and personal
-acceptance passed on 2026-12-04. Module 7 is **not yet formally closed**.
+Module 7 is complete. Engineering and dependency remediation are accepted,
+the release is published to both branches, hosted operational and personal
+acceptance passed, the branded application is accepted by the owner, the
+documentation is published and LinkedIn publication is owner-confirmed.
 
 ## Release gates
 
@@ -22,9 +22,11 @@ acceptance passed on 2026-12-04. Module 7 is **not yet formally closed**.
 | Isolated deployment release publication | Published (Step 309) |
 | Hosted operational acceptance (D1–D8) | Passed, 2026-12-04 |
 | Formal personal hosted acceptance | Passed — owner confirmation, Step 310.3, 2026-12-04 |
-| Final documentation publication | **Pending** |
-| LinkedIn publication | **Pending** |
-| Formal Module 7 closeout | **Pending** |
+| Final documentation publication | Published (Step 312; closeout reconciliation Step 318) |
+| Branded application publication | Published (Step 315) |
+| Human acceptance of the branded hosted application | Passed — owner, Step 315.2 |
+| LinkedIn publication | Confirmed by the owner (Step 316); permalink not supplied, not independently URL-verified |
+| Formal Module 7 closeout | Complete (Step 318) |
 
 ## Release identity
 
@@ -34,14 +36,26 @@ acceptance passed on 2026-12-04. Module 7 is **not yet formally closed**.
 | `isolated/module-07` | Independent deployment branch | `1340da59dfee0a91d2b446143415f401cd4705bc` |
 
 At those commits both branches carried the identical `module-07` tree
-`c4df359a97e3902c5a6272da38c81673bbe6cb29`. Publishing this documentation
-will advance the branches and change that tree; application code, tests,
-dependencies and configuration are not part of the documentation change.
+`c4df359a97e3902c5a6272da38c81673bbe6cb29`.
+
+| Branch | Branded application release commit (Step 315) |
+| --- | --- |
+| `main` | `3960226eea34e14018a826f3b1f614e72508ec51` |
+| `isolated/module-07` | `c20439e173b761ad7208a9c7de96b41d72f0f91b` |
+
+At the branded release both branches carried the identical `module-07` tree
+`ad6699a74a7eb95a8fe1c63d7b5ea197681bb669`. Later documentation-only commits
+advance the branches; see Git history.
 
 ## Quality and dependency security
 
 - Ruff, 939 offline tests (three live tests deselected), compileall and
   offline acceptance passed.
+- Hosted benchmark: 55/55 deterministic evaluator checks. Hosted
+  failure-recovery matrix: 20/20 scenarios passed.
+- Guardrails AI is a genuine local integration.
+- The presentation-only branding release was verified with focused test files
+  (Steps 314 and 315) and hosted checks; the 939-test suite was not repeated.
 - A dependency review identified 17 advisories. All 17 were addressed in the
   accepted, audited lockfile (SHA-256
   `75d07e62dac1e0eaaca26e65c81e3b3cc649436403c37bb3bfe015764f897630`,
@@ -60,6 +74,10 @@ fresh anonymous-session D5 testing and dummy BYOK credential clearance, and
 gave formal personal acceptance. No new real-provider execution occurred on
 2026-12-04. Earlier accepted BYOK live evidence is separate from that day's
 deterministic and security-boundary verification.
+
+The default demonstration needs no credential. BYOK evaluation is explicit
+opt-in, bounded and funded by the visitor. Operator-funded execution is
+prohibited for anonymous visitors.
 
 ## Status vocabulary
 
@@ -129,9 +147,8 @@ story documents.
 
 ## Outstanding release obligations
 
-1. Human-authorized publication of this documentation.
-2. LinkedIn publication.
-3. Formal Module 7 closeout.
+None for Module 7. Helicone live verification remains a recorded deferral, and
+the limitations above remain.
 
 ## Definition of Done
 
@@ -145,9 +162,10 @@ story documents.
 - [x] Hosted deployment verified (D1–D8).
 - [x] Personally verified on the hosted app (Step 310.3).
 - [x] Repository-root README and `main` integration reconciled.
-- [ ] Final documentation published.
-- [ ] LinkedIn post published.
-- [ ] Formal Module 7 closeout.
+- [x] Final documentation published.
+- [x] Branded application published and accepted (Steps 315/315.2).
+- [x] LinkedIn post published (owner-confirmed, Step 316).
+- [x] Formal Module 7 closeout (Step 318).
 
 ## Evidence and Provenance
 

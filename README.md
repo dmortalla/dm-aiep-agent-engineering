@@ -40,7 +40,7 @@ AI coding agents are used as engineering tools within this controlled process. G
 | Module | Topic | Status |
 | --- | --- | --- |
 | 6.5 | Harness Engineering | ✅ Complete |
-| 7 | Reliability, Safety and Observability | In Progress |
+| 7 | Reliability, Safety and Observability | ✅ Complete |
 | 8 | MCP and Modern AI Infrastructure | ✅ Complete |
 | 9 | Multimodal and Voice AI Systems | ✅ Complete |
 | 10 | Deployment and Production AI Systems | In Progress |
@@ -91,7 +91,7 @@ See [Module 6.5](module-06-5/docs/RELEASE_READINESS.md) and [Traceability](modul
 
 Module 7 implements an application-controlled reliability, safety, observability and evaluation system with a guided Streamlit reviewer console. Application code owns authorization, safety, retries, budgets, idempotency and evidence classification. Langfuse, LangSmith, Helicone and Guardrails AI sit behind application-owned adapters, and none of them can grant application authority.
 
-**Reviewer app:** https://dm-aiep-agent-engineering-module-07.streamlit.app — deterministic/no-key mode is the default; hosted acceptance passed on 2026-12-04. Run locally from `module-07`:
+**Reviewer app:** https://dm-aiep-agent-engineering-module-07.streamlit.app — deterministic/no-key mode is the default; hosted acceptance passed on 2026-12-04. [Published source](https://github.com/dmortalla/dm-aiep-agent-engineering/tree/main/module-07). Run locally from `module-07`:
 
 ```text
 cd module-07
@@ -111,7 +111,7 @@ uv run streamlit run streamlit_app.py
 
 ### Testing and evidence posture
 
-The accepted engineering candidate and its dependency-remediated release passed Ruff, 939 offline tests (three opt-in live cases deselected) and compileall. All 17 advisories identified in the dependency review were addressed in the accepted lockfile; this is a dated result, not a claim that no vulnerability exists. Deterministic fixtures, simulated failures and mocked provider contracts remain local evidence and are never promoted to live evidence. Hosted criteria D1-D8 and formal personal acceptance passed; no new real-provider execution was part of that verification.
+The accepted engineering candidate and its dependency-remediated release passed Ruff, 939 offline tests (three opt-in live cases deselected) and compileall. All 17 advisories identified in the dependency review were addressed in the accepted lockfile; this is a dated result, not a claim that no vulnerability exists. Deterministic fixtures, simulated failures and mocked provider contracts remain local evidence and are never promoted to live evidence. All 8/8 hosted operational criteria (D1-D8) and formal personal acceptance passed, with 55/55 deterministic evaluator checks and 20/20 failure-recovery scenarios observed on the hosted app; no new real-provider execution was part of that verification. A later presentation-only branding release was verified with focused tests and hosted checks, not a repeat of the full suite, and accepted by the owner.
 
 Live vendor evidence is **historical**; viewing it makes no vendor or model request.
 
@@ -123,45 +123,13 @@ Live vendor evidence is **historical**; viewing it makes no vendor or model requ
 
 ### Boundaries and exact status
 
-- **Module status: In Progress.** The release is published and accepted on the hosted app. Final documentation publication, LinkedIn publication and formal closeout remain pending.
+- **Module status: ✅ Complete.** The release is published and accepted on the hosted app, the branded application is accepted by the owner, documentation is published, and LinkedIn publication is confirmed by the owner (not independently URL-verified).
 - No visitor authentication or cross-session rate limiting; prompt-injection detection is heuristic.
 - Intermittent Story 8 S19/S20 lifecycle behavior remains a recorded qualification.
 - The hosting platform upgrades some packages, so the hosted environment is not byte-identical to local development.
 - Local and hosted checks are not production availability, latency, security or cost certification.
 
 See [Module 7](module-07/README.md), [user guide](module-07/docs/USER_GUIDE.md), [architecture](module-07/docs/ARCHITECTURE.md), [traceability](module-07/docs/TRACEABILITY.md), [deployment runbook](module-07/docs/DEPLOYMENT.md) and [project status](module-07/docs/PROJECT_STATUS.md) for exact implementation evidence and residual boundaries.
-
----
-
-## Module 9 - Multimodal & Voice AI Systems
-
-Module 9 implements a production-grade reviewer-facing multimodal and voice AI platform spanning vision, documents, audio, cross-modal reasoning, voice orchestration, and genuine WebSocket streaming. Authoritative application logic remains outside the Streamlit presentation layer.
-
-**Reviewer app:** https://dm-aiep-agent-engineering-module-09.streamlit.app
-
-### Implemented capabilities
-
-- Text, image, document, and audio workflows with bounded validated inputs and explicit provenance.
-- Local image measurement and document extraction kept distinct from model-derived interpretation.
-- Cross-modal reasoning over normalized observations with cited findings and untrusted-output boundaries.
-- Voice orchestration through STT, bounded conversational state, reasoning, and TTS interfaces.
-- Genuine loopback WebSocket streaming with incremental events, multi-turn interaction, cancellation, deadlines, and latency evidence.
-- Deterministic no-key reviewer mode with zero provider spend.
-- Explicit opt-in BYOK live mode with ephemeral credentials, bounded provider operations, and no silent fallback.
-- Security controls for prompt-injection containment, malformed and oversized inputs, secret redaction, resource bounds, timeout/cancellation, and evidence integrity.
-
-Production acceptance included **827 automated tests**, Ruff, compileall, integrated adversarial checks, and deployed reviewer verification. Deterministic multimodal, voice, browser-microphone, document/vision, WebSocket, cancellation, and opt-in live BYOK vision paths were exercised.
-
-Five source requirements retain explicit partial status rather than being overstated: broader audio-format processing, semantic document understanding, genuine partial transcription, production latency/SLO evidence, and deployed live spoken interaction. The loopback WebSocket reviewer gateway is not represented as an authenticated TLS-protected public service.
-
-Run locally:
-
-```text
-cd module-09
-uv run streamlit run streamlit_app.py
-```
-
-See [Module 9](module-09/README.md) and [Release Readiness](module-09/docs/RELEASE_READINESS.md) for exact implementation evidence, requirement status, and residual boundaries.
 
 ---
 
@@ -198,6 +166,39 @@ uv run streamlit run src/mcp_enterprise_integration/console.py
 See [Module 8](module-08/README.md) for implementation, security, evidence, deployment, and live-provider boundaries.
 
 ---
+
+## Module 9 - Multimodal & Voice AI Systems
+
+Module 9 implements a production-grade reviewer-facing multimodal and voice AI platform spanning vision, documents, audio, cross-modal reasoning, voice orchestration, and genuine WebSocket streaming. Authoritative application logic remains outside the Streamlit presentation layer.
+
+**Reviewer app:** https://dm-aiep-agent-engineering-module-09.streamlit.app
+
+### Implemented capabilities
+
+- Text, image, document, and audio workflows with bounded validated inputs and explicit provenance.
+- Local image measurement and document extraction kept distinct from model-derived interpretation.
+- Cross-modal reasoning over normalized observations with cited findings and untrusted-output boundaries.
+- Voice orchestration through STT, bounded conversational state, reasoning, and TTS interfaces.
+- Genuine loopback WebSocket streaming with incremental events, multi-turn interaction, cancellation, deadlines, and latency evidence.
+- Deterministic no-key reviewer mode with zero provider spend.
+- Explicit opt-in BYOK live mode with ephemeral credentials, bounded provider operations, and no silent fallback.
+- Security controls for prompt-injection containment, malformed and oversized inputs, secret redaction, resource bounds, timeout/cancellation, and evidence integrity.
+
+Production acceptance included **827 automated tests**, Ruff, compileall, integrated adversarial checks, and deployed reviewer verification. Deterministic multimodal, voice, browser-microphone, document/vision, WebSocket, cancellation, and opt-in live BYOK vision paths were exercised.
+
+Five source requirements retain explicit partial status rather than being overstated: broader audio-format processing, semantic document understanding, genuine partial transcription, production latency/SLO evidence, and deployed live spoken interaction. The loopback WebSocket reviewer gateway is not represented as an authenticated TLS-protected public service.
+
+Run locally:
+
+```text
+cd module-09
+uv run streamlit run streamlit_app.py
+```
+
+See [Module 9](module-09/README.md) and [Release Readiness](module-09/docs/RELEASE_READINESS.md) for exact implementation evidence, requirement status, and residual boundaries.
+
+---
+
 ## Module 10 - Deployment and Production AI Systems
 
 Module 10 implements a deployable and scalable AI backend: bounded asynchronous execution with a queue and cache, a FastAPI boundary, Docker images, fail-fast GitHub Actions validation, an Azure Container Apps deployment with Azure Monitor telemetry, operational runbooks and a Streamlit reviewer console with offline and bring-your-own-key live modes.

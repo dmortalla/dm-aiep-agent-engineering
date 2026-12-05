@@ -20,7 +20,9 @@ A standalone reliability, safety, observability and evaluation system that keeps
 
 **Why.** Teams need to see why an AI workflow behaved as it did, how it fails and recovers, and whether a change made it worse, without mistaking simulated results for live ones or letting a vendor or model decide what is allowed.
 
-**Proof.** The accepted engineering candidate and its dependency-remediated release each passed Ruff, **939 automated tests** (three opt-in live tests deselected) and compileall. The release is published, deployed and accepted on the hosted app (criteria D1–D8, 2026-12-04). Langfuse and LangSmith have accepted historical live evidence; Helicone live acceptance is deferred. Documentation publication, LinkedIn publication and formal closeout are still pending.
+**Proof.** The accepted engineering candidate and its dependency-remediated release each passed Ruff, **939 automated tests** (three opt-in live tests deselected) and compileall. The release is published, deployed and accepted on the hosted app (8/8 criteria, D1–D8, 2026-12-04), where the benchmark passed 55/55 deterministic evaluator checks and the failure-recovery matrix passed 20/20 scenarios. Langfuse and LangSmith have accepted historical live evidence; Helicone live verification is deferred.
+
+**Status.** ✅ Complete. The branded application is accepted by the owner and LinkedIn publication is confirmed by the owner (not independently URL-verified). [Live application](https://dm-aiep-agent-engineering-module-07.streamlit.app/) · [Published source](https://github.com/dmortalla/dm-aiep-agent-engineering/tree/main/module-07)
 
 ---
 
@@ -78,37 +80,15 @@ Lower evidence classes are never promoted to live evidence.
 
 ![Module 7 architecture: reviewer console, application-owned control plane, telemetry and evaluation, vendor adapter boundaries, BYOK model check, historical evidence and evidence classes](assets/architecture.png)
 
-```mermaid
-flowchart LR
-    UI[Streamlit reviewer console] --> WF[Workflow service]
-    WF --> AUTH[Authorization policy]
-    AUTH --> SAFE[Safety pipeline<br/>Guardrails AI]
-    SAFE --> REL[Resilience, idempotency<br/>and budgets]
-    WF --> TEL[Redaction and<br/>normalized telemetry]
-    TEL --> ADAPT[Langfuse / LangSmith<br/>adapters]
-    WF --> EVAL[Evaluation, benchmark<br/>and regression]
-    UI --> HIST[Historical evidence<br/>read-only, digest-pinned]
-    UI --> BYOK[BYOK model check<br/>visitor key]
-    UI -. operator-funded verification refused .-> X[No operator spend]
-```
+A workflow request passes through authorization, the safety pipeline (local Guardrails AI), then resilience, idempotency and budget controls. Redacted, normalized telemetry feeds the Langfuse and LangSmith adapters; evaluation, benchmark and regression run beside it. The historical evidence view and the BYOK model check are separate paths, and operator-funded verification is refused for visitors.
 
 This is a portfolio overview. The [frozen architecture record](docs/ARCHITECTURE.md) and [ADRs](docs/adr/) are the technical source, including the Helicone gateway boundary.
 
 ### What each console path proves
 
-```mermaid
-flowchart LR
-    subgraph Console["Reviewer console (anonymous visitors)"]
-        D[Deterministic workflow, benchmark, lab]
-        H[Historical vendor evidence viewer]
-        B[BYOK model check]
-        O[Operator verifier controls]
-    end
-    D -->|local only| FIX[deterministic_fixture / simulated_failure]
-    H -->|reads bundled asset| HIST[historical live_vendor<br/>Langfuse: direct · LangSmith: derived]
-    B -->|visitor key, per-run authorization| LM[live_model]
-    O -. refused at the session boundary .-> X[no operator-funded request]
-```
+![Four console paths. A: deterministic workflow, benchmark and failure-recovery lab run locally and yield deterministic_fixture or simulated_failure evidence. B: the historical vendor evidence viewer reads a bundled asset showing historical live_vendor results, Langfuse directly recorded and LangSmith derived. C: the BYOK model check needs a visitor key and per-run authorization and yields live_model evidence. D: operator verifier controls are refused at the anonymous session boundary, so no operator-funded request is made.](assets/console-paths.png)
+
+Viewing historical evidence is never a new invocation, and a lower evidence class is never promoted.
 
 ---
 
@@ -160,7 +140,7 @@ The historical evidence asset has exact field sets and a pinned canonical digest
 
 ## Testing and Verification
 
-Ruff, 939 offline tests (three opt-in live tests deselected) and compileall passed in fail-fast order. Network containment in tests is in-process, not OS-level isolation.
+Ruff, 939 offline tests (three opt-in live tests deselected) and compileall passed in fail-fast order. Network containment in tests is in-process, not OS-level isolation. The later presentation-only branding release was verified with focused test files and hosted checks; the full suite was not repeated for it.
 
 ### Accepted historical vendor evidence
 
@@ -174,7 +154,7 @@ The LangSmith runner verdict was `not_confirmed` because its extractor rejected 
 
 ### Verified deployment
 
-The published release was deployed to Streamlit Community Cloud and passed hosted criteria D1–D8 on 2026-12-04, followed by the owner's formal personal acceptance. No new real-provider execution was part of that verification. Details and platform-managed dependency differences are in the [deployment runbook](docs/DEPLOYMENT.md).
+The published release was deployed to Streamlit Community Cloud and passed hosted criteria D1–D8 on 2026-12-04, followed by the owner's formal personal acceptance. No new real-provider execution was part of that verification. The branded release was later published, checked on the hosted app after a reboot, and accepted by the owner. Details and platform-managed dependency differences are in the [deployment runbook](docs/DEPLOYMENT.md).
 
 ---
 
@@ -236,7 +216,7 @@ module-07/
 | [Architecture](docs/ARCHITECTURE.md) and [ADRs](docs/adr/) | Frozen design and decisions |
 | [Implementation Plan](docs/IMPLEMENTATION_PLAN.md) and [Stories](docs/stories/) | Delivery record |
 | [Deployment](docs/DEPLOYMENT.md) | Hosting, hosted acceptance results and rollback |
-| [Project Status](docs/PROJECT_STATUS.md) | Current status and pending gates |
+| [Project Status](docs/PROJECT_STATUS.md) | Current status and release record |
 
 Requirements, traceability, architecture and story documents record status as of their own dates. [Project Status](docs/PROJECT_STATUS.md) is the current release record.
 

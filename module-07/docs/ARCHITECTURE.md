@@ -66,7 +66,9 @@ Evidence presentation classes on the hosted console:
 
 This amendment implements the human-approved Option 1 decision; its detailed
 record is [ADR-007-013](adr/ADR-007-013-immutable-evidence-records.md).
-Implementation and independent implementation acceptance remain pending.
+Implementation and independent acceptance were pending when this amendment was
+recorded; the engineering release has since been accepted
+([Project Status](PROJECT_STATUS.md)).
 
 EvaluationEngine.run owns RunArtifact/RunIdentity/ScenarioEvaluation semantics;
 load_committed_baseline owns committed-baseline validation. Story 8 owns its
