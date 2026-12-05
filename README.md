@@ -43,7 +43,7 @@ AI coding agents are used as engineering tools within this controlled process. G
 | 7 | Reliability, Safety and Observability | ✅ Complete |
 | 8 | MCP and Modern AI Infrastructure | ✅ Complete |
 | 9 | Multimodal and Voice AI Systems | ✅ Complete |
-| 10 | Deployment and Production AI Systems | In Progress |
+| 10 | Deployment and Production AI Systems | ✅ Complete |
 
 Module development can proceed independently and out of numerical order. Consult each module's documentation for its authoritative implementation and acceptance state; completed modules also provide a deployed reviewer experience.
 
@@ -213,6 +213,8 @@ Module 10 implements a deployable and scalable AI backend: bounded asynchronous 
 - Rollback and restoration were deployed and verified on Azure. Genuine hosted OpenAI and Anthropic BYOK exercises were completed.
 - Queue and cache are process-local. No SLA, telemetry-completeness or commercial production-readiness claim is made. The Azure evidence applies to an earlier revision than the current console release.
 - Azure resources are under controlled retention with the applications suspended; the registry estimate is about USD 5 per month, subject to actual billing and usage. Recovery requirements RE-002 through RE-007 are deferred and unimplemented.
+
+- **Module status: ✅ Complete (2026-12-05).** Academic and engineering acceptance, hosted application verification, professional branding, operational documentation publication and final human milestone acceptance are complete. LinkedIn publication is confirmed by the owner (not independently URL-verified). The branding release passed 1,415 automated tests; the subsequent documentation and navigation enhancement passed 166 focused regression tests. Existing evidence boundaries remain unchanged.
 
 See [Module 10](module-10/README.md), [architecture](module-10/docs/ARCHITECTURE.md), [traceability](module-10/docs/TRACEABILITY.md) and [operations](module-10/docs/OPERATIONS.md).
 
