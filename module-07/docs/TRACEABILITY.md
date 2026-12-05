@@ -126,10 +126,12 @@ This approval freezes the requirements baseline.
 
 The human-approved [ADR-007-013](adr/ADR-007-013-immutable-evidence-records.md)
 and [architecture amendment](ARCHITECTURE.md#human-approved-option-1-amendment--immutable-evidence)
-establish the following authority. All rows have lifecycle state: architecture
-authority established; implementation repair pending; independent implementation
-acceptance pending. Evidence below is REQUIRED FUTURE evidence, not accepted
-evidence from the rejected candidate. Tests refer to the exact 20 conceptual
+establish the following authority. When this reconciliation was written, all
+rows had lifecycle state: architecture authority established; implementation
+repair and independent implementation acceptance pending. The engineering
+release has since been accepted (see [Project Status](PROJECT_STATUS.md)). The
+evidence column below states what was required; it is not itself an evidence
+record. Tests refer to the exact 20 conceptual
 tests in the [Story 10 Revision 6 contract](stories/STORY-10-integrated-verification-release-readiness.md).
 
 | Requirement | Applicable ADRs | Story | Conceptual tests | Required evidence |
@@ -157,8 +159,8 @@ It does not freeze architecture. Architecture remains subject to research, desig
 Lifecycle for every row: implemented in Step 300 and since accepted as
 engineering work; published on `main` and `isolated/module-07`; hosted
 operational verification (D1–D8) and the owner's formal personal hosted
-acceptance passed on 2026-12-04. Final documentation publication and formal
-Module 7 closeout are still pending. Additive engineering
+acceptance passed on 2026-12-04. Documentation publication and formal Module 7 closeout
+are complete. Additive engineering
 controls are mapped to existing requirement identifiers; no requirement was
 added or reinterpreted. Decision record:
 [ADR-007-014](adr/ADR-007-014-hosted-evidence-operator-funded-boundary.md).

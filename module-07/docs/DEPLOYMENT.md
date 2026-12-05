@@ -179,6 +179,19 @@ The owner then gave formal personal hosted acceptance (Step 310.3). No new
 real-provider execution is claimed for this date, and these checks are not
 exhaustive security testing.
 
+## Branded release (2026-12-04)
+
+A presentation-only change (header artwork, product title, technology badges,
+author footer and favicon) was published as `3960226` on `main` and `c20439e`
+on `isolated/module-07`. The hosted app still served the previous release
+several minutes after the push, and the new one appeared after the owner
+rebooted the app. If a push does not take effect, use *Reboot app*.
+
+Observed afterwards: new title and branding, five tabs, deterministic workflow
+succeeded, operator verifier controls disabled, no credential prompt. D1–D8
+were not repeated. The owner formally accepted the branded application
+(Step 315.2).
+
 ## Failure handling
 
 | Symptom | Likely cause | Action |
@@ -216,7 +229,7 @@ with known advisories; treat that as a human security decision.
 
 Never roll back by force-pushing or rewriting the deployed branch history.
 
-## Remaining release gates
+## Release gates
 
-Publication of this documentation, LinkedIn publication and formal Module 7
-closeout. See [Project Status](PROJECT_STATUS.md).
+No Module 7 release gate remains open. See
+[Project Status](PROJECT_STATUS.md).
