@@ -14,6 +14,7 @@ if _SRC.is_dir() and str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 import asyncio  # noqa: E402  (imported after the sys.path bootstrap)
+import base64  # noqa: E402
 import time  # noqa: E402  (imported after the sys.path bootstrap)
 from typing import Final  # noqa: E402
 
@@ -57,7 +58,72 @@ from reliability_safety_observability.historical_evidence import (  # noqa: E402
     public_projection,
 )
 
-_APPLICATION_TITLE = "Module 7 Observation and Evaluation Console"
+_APPLICATION_TITLE = "Enterprise AI Reliability, Safety & Observability Console"
+# Approved branding (Step 314).  The assets are local crops of the approved
+# master graphic.  All markup below is fixed: no credential, model output or
+# visitor input is ever interpolated into it.
+_ASSETS: Final = Path(__file__).resolve().parent / "assets"
+_TECHNOLOGIES: Final = (
+    "Python",
+    "Streamlit",
+    "Pydantic",
+    "Guardrails AI",
+    "OpenAI",
+    "Langfuse",
+    "LangSmith",
+    "Helicone",
+)
+_STYLE: Final = """<style>
+.m07-eyebrow {color:#A3B8D0; font-size:0.8rem; font-weight:600; letter-spacing:0.08em;
+  text-transform:uppercase; margin:0}
+.m07-byline {color:#C5CBD5; font-size:1.05rem; line-height:1.6; max-width:52rem; margin:0}
+.m07-label {color:#A3B8D0; font-size:0.75rem; font-weight:600; letter-spacing:0.08em;
+  text-transform:uppercase; margin:0 0 0.5rem 0}
+.m07-tech {border-top:1px solid #303640; border-bottom:1px solid #303640; padding:0.75rem 0}
+.m07-chips {display:flex; flex-wrap:wrap; gap:0.5rem; list-style:none;
+  margin:0 !important; padding:0 !important}
+.m07-chips li {background:#202632; color:#E0E6F0; border:1px solid #303640; border-radius:999px;
+  font-size:0.85rem; padding:0.2rem 0.75rem; margin:0 !important}
+.m07-footer {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:1rem 2rem; background:#000f1f; border:1px solid #1565A8; border-radius:0.75rem;
+  padding:0.75rem 1.25rem}
+.m07-brand {display:flex; align-items:center; gap:1rem}
+.m07-brand img {width:103px; height:auto}
+.m07-name {color:#FFFFFF; font-weight:700; font-size:1.2rem; line-height:1.4;
+  border-left:1px solid #1565A8; padding-left:1rem}
+.m07-name span {display:block; color:#C5CBD5; font-weight:400; font-style:italic;
+  font-size:1.05rem}
+.m07-links {display:flex; flex-wrap:wrap; gap:0.75rem 1.75rem}
+.m07-footer a {display:inline-flex; align-items:center; gap:0.5rem; color:#33CCFF !important;
+  font-size:1.15rem; font-weight:600; line-height:1.5; text-decoration:underline}
+.m07-footer a:hover {color:#FFFFFF !important}
+.m07-footer a:focus-visible {outline:2px solid #33CCFF; outline-offset:4px}
+.m07-footer a img {width:1.5rem; height:1.5rem}
+</style>"""
+_FOOTER_LINKS: Final = (
+    (
+        "GitHub",
+        "https://github.com/dmortalla/dm-aiep-agent-engineering/tree/main/module-07",
+        "M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.3-1.8-1.3-1.8"
+        "-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6"
+        "-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2"
+        "a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2"
+        " 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z",
+    ),
+    (
+        "LinkedIn",
+        "https://www.linkedin.com/in/darrell-mortalla-77857012a",
+        "M3 9h4v12H3zM5 3a2.3 2.3 0 1 1 0 4.6A2.3 2.3 0 0 1 5 3zm5 6h3.8v1.7"
+        "c.5-1 1.8-2 3.8-2 4 0 4.7 2.6 4.7 6V21h-4v-5.6c0-1.3 0-3-1.9-3"
+        "s-2.2 1.4-2.2 2.9V21h-4z",
+    ),
+    (
+        "Portfolio",
+        "https://dmortalla.dev",
+        "M9 3h6a2 2 0 0 1 2 2v1h3a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8"
+        "a2 2 0 0 1 2-2h3V5a2 2 0 0 1 2-2zm0 3h6V5H9z",
+    ),
+)
 # Retained-credential inactivity lifetime (monotonic seconds).  The
 # expiration is enforced lazily at render and execution boundaries;
 # no background worker runs inside Streamlit's script model.
@@ -99,6 +165,57 @@ _ATTRIBUTION = (
 def attribution_footer() -> None:
     """Render the required attribution once, at a tab's bottom."""
     st.caption(_ATTRIBUTION)
+
+
+def product_header() -> None:
+    """Render the approved brand image and the module product heading."""
+    st.html(_STYLE)
+    st.image(
+        str(_ASSETS / "brand-header.png"),
+        width="stretch",
+        alt=(
+            "DM AI Engineering. Enterprise AI/ML and Agentic Systems. "
+            "Reliability, Safety, Observability."
+        ),
+    )
+    st.html('<p class="m07-eyebrow">Module 7 · Reliability, Safety &amp; Observability</p>')
+    st.title(_APPLICATION_TITLE)
+    st.html(
+        '<p class="m07-byline">Evaluate, safeguard and monitor AI workflows through bounded '
+        "execution, intelligent failure recovery, regression testing and production "
+        "observability.</p>"
+    )
+    st.html(
+        '<div class="m07-tech"><p class="m07-label">Module technologies</p>'
+        '<ul class="m07-chips">'
+        + "".join(f"<li>{name}</li>" for name in _TECHNOLOGIES)
+        + "</ul></div>"
+    )
+
+
+def _icon_uri(path: str) -> str:
+    """Encode one fixed icon path; Streamlit's sanitizer removes inline SVG."""
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#33CCFF">'
+        f'<path d="{path}"/></svg>'
+    )
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("ascii")).decode("ascii")
+
+
+def brand_footer() -> None:
+    """Render the engineering signature with real, keyboard-accessible links."""
+    logo = base64.b64encode((_ASSETS / "ad-astra-logo.png").read_bytes()).decode("ascii")
+    links = "".join(
+        f'<a href="{url}" target="_blank" rel="noopener noreferrer">'
+        f'<img src="{_icon_uri(icon)}" alt="">{label}</a>'
+        for label, url, icon in _FOOTER_LINKS
+    )
+    st.html(
+        '<footer class="m07-footer"><div class="m07-brand">'
+        f'<img src="data:image/png;base64,{logo}" alt="DM Ad Astra logo">'
+        '<div class="m07-name">Darrell Mortalla<span>Independent AI Engineering</span></div>'
+        f'</div><nav class="m07-links" aria-label="Author links">{links}</nav></footer>'
+    )
 
 
 def scenario_label(scenario_id: str) -> str:
@@ -1284,15 +1401,11 @@ def providers(console: ConsoleBoundary) -> None:
 def main() -> None:
     """Render the explicit, no-key reviewer console."""
     st.set_page_config(
-        page_title=_APPLICATION_TITLE, page_icon=":material/monitoring:", layout="wide"
+        page_title=_APPLICATION_TITLE, page_icon=str(_ASSETS / "favicon.png"), layout="wide"
     )
     _state()
     console = boundary()
-    st.title(_APPLICATION_TITLE)
-    st.caption(
-        "Reliability, safety and observability — a credential-free "
-        "deterministic reviewer console with bounded BYOK evaluation."
-    )
+    product_header()
     pages = st.tabs(
         [
             "Overview",
@@ -1317,6 +1430,7 @@ def main() -> None:
     with pages[4]:
         providers(console)
         attribution_footer()
+    brand_footer()
 
 
 

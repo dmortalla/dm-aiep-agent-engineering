@@ -2,8 +2,8 @@
 
 ## Reliability, Safety and Observability — Reviewer Walkthrough
 
-This guide describes the Module 7 reviewer console, titled **Module 7
-Observation and Evaluation Console**.
+This guide describes the Module 7 reviewer console, titled **Enterprise AI
+Reliability, Safety & Observability Console**.
 
 ## 1. What You Need
 
