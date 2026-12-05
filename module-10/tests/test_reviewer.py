@@ -1,7 +1,9 @@
 """Reviewer adapter and high-value native UI contracts."""
 
 import asyncio
+import hashlib
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -389,3 +391,52 @@ def test_cloud_evidence_normalizes_timestamp(tmp_path: Path) -> None:
     assert report["status"] == "verified"
     assert report["verified_at"] == "2020-01-01T00:00:00+00:00"
 
+
+BRAND_ASSETS = {
+    "brand-header.png": "bdd3afff4bf1d944229f610c9fb2e308ce83cc6cde97d681cb7151fd9f97161b",
+    "ad-astra-logo.png": "6cf855e6f7d2d5155c54475a03c487b3f138cf6c47acb93d2edb0dbcada9f638",
+    "favicon.png": "6c3af6864a10a6f465dc9b106bfd6e6dbf157eeacb74049b394e102895467e87",
+}
+
+
+def test_ui_branding_assets_are_exact_and_packaged() -> None:
+    """The approved artwork is byte-identical and allowlisted for the reviewer image."""
+    root = Path(__file__).parents[1]
+    allowed = (root / "Dockerfile.reviewer.dockerignore").read_text(encoding="utf-8")
+    for name, digest in BRAND_ASSETS.items():
+        assert hashlib.sha256((root / "ui/assets" / name).read_bytes()).hexdigest() == digest
+        assert f"!ui/assets/{name}\n" in allowed
+
+
+def test_ui_branding_footer_favicon_and_working_directory(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Assets resolve from any working directory and the footer links are exact."""
+    import streamlit
+    from streamlit.testing.v1 import AppTest
+
+    icons: list[object] = []
+    original = streamlit.set_page_config
+
+    def recording(**kwargs: object) -> None:
+        icons.append(kwargs.get("page_icon"))
+        original(**kwargs)
+
+    monkeypatch.setattr(streamlit, "set_page_config", recording)
+    monkeypatch.chdir(tmp_path)
+    app = AppTest.from_file(str(Path(__file__).parents[1] / "ui/app.py"),
+                            default_timeout=60).run()
+    assert not app.exception
+    assert Path(str(icons[0])).parts[-3:] == ("ui", "assets", "favicon.png")
+    html = [element.proto.body for element in app.get("html")]
+    footer = next(body for body in html if "<footer" in body)
+    assert re.findall(r'href="([^"]+)"', footer) == [
+        "https://github.com/dmortalla/dm-aiep-agent-engineering/tree/main/module-10",
+        "https://www.linkedin.com/in/darrell-mortalla-77857012a",
+        "https://dmortalla.dev",
+    ]
+    assert footer.count('target="_blank" rel="noopener noreferrer"') == 3
+    for text in ("Darrell Mortalla", "Independent AI Engineering", ">GitHub</a>",
+                 ">LinkedIn</a>", ">Portfolio</a>", 'alt="DM Ad Astra logo"'):
+        assert text in footer
+    assert [body for body in html if not body.startswith("<style")][-1] == footer
+    assert any(item.value == ATTRIBUTION for item in app.caption)

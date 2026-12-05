@@ -9,6 +9,10 @@
 !src/module10_ai/*.py
 !ui/
 !ui/app.py
+!ui/assets/
+!ui/assets/brand-header.png
+!ui/assets/ad-astra-logo.png
+!ui/assets/favicon.png
 !ui/.streamlit/
 !ui/.streamlit/config.toml
 # Re-excluded after the includes: last matching pattern wins.

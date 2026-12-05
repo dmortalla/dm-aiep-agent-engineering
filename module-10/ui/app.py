@@ -1,6 +1,7 @@
 """Native Streamlit presentation; application authority lives in module10_ai."""
 
 import asyncio
+import base64
 import os
 import sys
 from pathlib import Path
@@ -26,6 +27,8 @@ LIVE_MODE = "Live BYOK (your API key)"
 APP_TITLE = "Enterprise AI Performance & Operations Console"
 DEFAULT_TEXT = "Beta alpha beta gamma"
 DEFAULT_LIMIT = 3
+# Approved DM AI Engineering artwork, resolved beside this source file.
+ASSETS = Path(__file__).resolve().parent / "assets"
 TECHNOLOGIES = ("FastAPI", "Docker", "Azure Container Apps", "Azure Monitor", "GitHub Actions",
                 "Streamlit", "OpenAI", "Anthropic")
 # Approved presentation. Base colors live in .streamlit/config.toml; this covers only
@@ -42,7 +45,68 @@ STYLE = """<style>
 .m10-chips li {background:#202632; color:#E0E6F0; border:1px solid #303640; border-radius:999px;
   font-size:0.85rem; padding:0.2rem 0.75rem; margin:0 !important}
 [data-testid="stForm"] {background:#1A1D25; border-color:#303640; border-radius:0.75rem}
+.m10-footer {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:1rem 2rem; background:#000f1f; border:1px solid #1565A8; border-radius:0.75rem;
+  padding:0.75rem 1.25rem}
+.m10-brand {display:flex; align-items:center; gap:1rem}
+.m10-brand img {width:103px; height:auto}
+.m10-name {color:#FFFFFF; font-weight:700; font-size:1.2rem; line-height:1.4;
+  border-left:1px solid #1565A8; padding-left:1rem}
+.m10-name span {display:block; color:#C5CBD5; font-weight:400; font-style:italic;
+  font-size:1.05rem}
+.m10-links {display:flex; flex-wrap:wrap; gap:0.75rem 1.75rem}
+.m10-footer a {display:inline-flex; align-items:center; gap:0.5rem; color:#33CCFF !important;
+  font-size:1.15rem; font-weight:600; line-height:1.5; text-decoration:underline}
+.m10-footer a:hover {color:#FFFFFF !important}
+.m10-footer a:focus-visible {outline:2px solid #33CCFF; outline-offset:4px}
+.m10-footer a img {width:1.5rem; height:1.5rem}
 </style>"""
+# Fixed author destinations and icon paths for the footer.
+FOOTER_LINKS = (
+    (
+        "GitHub",
+        "https://github.com/dmortalla/dm-aiep-agent-engineering/tree/main/module-10",
+        "M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.3-1.8-1.3-1.8"
+        "-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6"
+        "-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2"
+        "a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2"
+        " 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z",
+    ),
+    (
+        "LinkedIn",
+        "https://www.linkedin.com/in/darrell-mortalla-77857012a",
+        "M3 9h4v12H3zM5 3a2.3 2.3 0 1 1 0 4.6A2.3 2.3 0 0 1 5 3zm5 6h3.8v1.7"
+        "c.5-1 1.8-2 3.8-2 4 0 4.7 2.6 4.7 6V21h-4v-5.6c0-1.3 0-3-1.9-3"
+        "s-2.2 1.4-2.2 2.9V21h-4z",
+    ),
+    (
+        "Portfolio",
+        "https://dmortalla.dev",
+        "M9 3h6a2 2 0 0 1 2 2v1h3a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8"
+        "a2 2 0 0 1 2-2h3V5a2 2 0 0 1 2-2zm0 3h6V5H9z",
+    ),
+)
+
+
+def icon_uri(path: str) -> str:
+    """Encode one fixed icon path; Streamlit's sanitizer removes inline SVG."""
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#33CCFF">'
+           f'<path d="{path}"/></svg>')
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("ascii")).decode("ascii")
+
+
+def brand_footer() -> None:
+    """Render the author signature from fixed values and the local logo only."""
+    logo = base64.b64encode((ASSETS / "ad-astra-logo.png").read_bytes()).decode("ascii")
+    links = "".join(
+        f'<a href="{url}" target="_blank" rel="noopener noreferrer">'
+        f'<img src="{icon_uri(icon)}" alt="">{label}</a>'
+        for label, url, icon in FOOTER_LINKS)
+    st.html(
+        '<footer class="m10-footer"><div class="m10-brand">'
+        f'<img src="data:image/png;base64,{logo}" alt="DM Ad Astra logo">'
+        '<div class="m10-name">Darrell Mortalla<span>Independent AI Engineering</span></div>'
+        f'</div><nav class="m10-links" aria-label="Author links">{links}</nav></footer>')
 
 
 def form_key(name: str) -> str:
@@ -99,8 +163,11 @@ def render_runs(report: dict) -> None:
 
 
 st.set_page_config(page_title=f"Module 10 · {APP_TITLE}",
-                   page_icon=":material/monitoring:", layout="wide")
+                   page_icon=str(ASSETS / "favicon.png"), layout="wide")
 st.html(STYLE)
+st.image(str(ASSETS / "brand-header.png"), width="stretch", output_format="PNG",
+         alt="DM AI Engineering. Enterprise AI/ML and Agentic Systems. "
+             "Reliability, Safety, Observability.")
 st.html('<p class="m10-eyebrow">Module 10 · Deployment &amp; Production AI Systems</p>')
 st.title(APP_TITLE)
 st.html('<p class="m10-byline">Deploy, execute, scale and monitor AI workloads through bounded '
@@ -330,3 +397,4 @@ with evidence:
 st.divider()
 st.caption("Developed from Techademy AI Engineering program requirements. "
            "Independent implementation, engineering enhancements, and deployment.")
+brand_footer()
