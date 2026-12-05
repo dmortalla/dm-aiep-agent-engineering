@@ -7,6 +7,31 @@ rollback authority boundary, and the verified limitations. It makes no
 deployment, SLA, provenance, or completion claim beyond the accepted
 point-in-time records.
 
+## Current operational acceptance
+
+The register contracts below preserve the historical Story 10.10
+validation design. Later operational exercises established additional
+evidence without changing those original validator contracts.
+
+| Operational area | Accepted evidence |
+|---|---|
+| Deployment readiness | Eight native Azure verification gates passed |
+| Source provenance | Tested source and deployed image identity established for the exercised revision |
+| Incident response | Implemented diagnostic registers and operational failure investigation |
+| Rollback and restoration | Both executed on December 3, 2026; each passed eight native verification gates |
+| Horizontal scaling | Two replicas concurrently served successful requests on December 4, 2026 |
+| Performance | 5,600 successful client requests; 62 ms client-observed p95 latency |
+| Telemetry | Azure Monitor integration verified; 112 client successes lack matching completion logs |
+| SLA/SLO | Bounded measurements and proposed objectives; no commercial SLA attainment claimed |
+| Azure disposition | Controlled retention approved; registry and usage charges can continue |
+
+The December 4 Azure load exercise applies to source `3a4a31f`,
+not the later application release with upgraded dependencies.
+Queue and cache are process-local.
+
+See [final release reconciliation](TRACEABILITY.md#final-release-reconciliation)
+for acceptance boundaries and supporting evidence.
+
 ## Boundaries that bind every register
 
 - All validators are deterministic, no-key, and offline. They read one
