@@ -1,3 +1,5 @@
+![Portfolio brand header](module-10/ui/assets/brand-header.png)
+
 # Agentic AI Engineering Program — Agent Engineering
 
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-blue)
@@ -13,6 +15,16 @@
 ![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B)
 
 ![Techademy](https://img.shields.io/badge/Techademy-AI%20Engineering%20Program-informational)
+
+**Portfolio stage 2 of 3:** [Foundations (Modules 1–6)](https://github.com/dmortalla/dm-aiep-modules) → **[Agent Engineering (Modules 6.5–10)](https://github.com/dmortalla/dm-aiep-agent-engineering) — you are here** → [Enterprise Agentic Systems (Module 11)](https://github.com/dmortalla/dm-aiep-agentic-systems)
+
+## Executive Summary
+
+- **What:** Agent-engineering systems for Modules 6.5–10: harness engineering, reliability and safety, MCP interoperability, multimodal and voice AI, and deployment.
+- **How:** Architecture-first modules with typed boundaries, application-owned authorization, automated tests and Streamlit reviewer applications.
+- **Why:** An AI agent is only useful to a business if its actions can be controlled, observed, recovered and deployed. This stage addresses those concerns.
+- **Proof:** Each module section below records its verification evidence, reviewer application and boundaries.
+- **Status:** All five modules are complete. No provider-level or commercial production-readiness claim is made, and module-specific partial and deferred requirements still apply.
 
 Production-grade agent-engineering systems covering Modules 6.5–10 of the Techademy AI Engineering program.
 
